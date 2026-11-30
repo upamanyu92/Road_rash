@@ -1,0 +1,15 @@
+{
+  "name": "redline-riot",
+  "version": "1.0.0",
+  "description": "A 3D motorcycle combat racing game for the browser. Everything is procedural: no image, model or audio files.",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --dev",
+    "test": "node tools/simtest.mjs 0 0 260"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "three": "0.170.0"
+  }
+}
