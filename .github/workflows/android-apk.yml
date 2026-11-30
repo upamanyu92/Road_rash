@@ -53,7 +53,22 @@ jobs:
           echo "KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
       - name: Build and sign the APK
-        run: android/build-apk.sh
+        run: bash android/build-apk.sh
+
+      - name: Check the APK
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          APK=$(ls android/build/RedlineRiot-*.apk)
+          "$BT/apksigner" verify --verbose --print-certs "$APK"
+          "$BT/zipalign" -c 4 "$APK"
+          "$BT/aapt2" dump badging "$APK" > badging.txt
+          grep -E "^(package|sdkVersion|minSdkVersion|targetSdkVersion|application-label|launchable-activity):" badging.txt
+          grep -q "^launchable-activity: name='io.github.upamanyu92.redlineriot.MainActivity'" badging.txt
+          unzip -l "$APK" > files.txt
+          for f in classes.dex resources.arsc AndroidManifest.xml assets/index.html; do
+            grep -q " $f\$" files.txt || { echo "::error::$f is missing from the APK"; exit 1; }
+          done
+          ls -l "$APK"
 
       - uses: actions/upload-artifact@v4
         with:
