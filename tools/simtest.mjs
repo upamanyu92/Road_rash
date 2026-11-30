@@ -10,7 +10,7 @@ const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
 const errs = [];
 page.on('console', (m) => { if (m.type() === 'error') errs.push('error: ' + m.text().slice(0, 300)); });
 page.on('pageerror', (e) => errs.push('PAGEERROR: ' + (e.stack || e.message).slice(0, 900)));
-await page.addInitScript(([t, b]) => { try { localStorage.setItem('redline-riot-v1', JSON.stringify({ cash: 0, bikes: [true, true, true], bike: b, track: t, best: {}, quality: 'low', muted: true, music: false })); } catch (e) {} }, [+track, +bike]);
+await page.addInitScript(([t, b]) => { try { localStorage.setItem('redline-riot-v1', JSON.stringify({ cash: 0, bikes: [true, true, true, true, true], bike: b, track: t, cleared: 24, weapons: { chain: true, bat: true, machete: true, katana: true }, weapon: null, best: {}, quality: 'low', muted: true, music: false })); } catch (e) {} }, [+track, +bike]);
 await page.goto('file://' + process.cwd() + '/index.html?q=' + q);
 await page.waitForFunction(() => window.__rr && window.__rr.phase === 'menu', null, { timeout: 120000 });
 const res = await page.evaluate((maxS) => {

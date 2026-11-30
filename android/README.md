@@ -2,10 +2,12 @@
 
 A thin Android wrapper around the game. The whole game is the single `index.html`
 built at the repository root; this project puts it in `assets/` and shows it in a
-full-screen WebView. The app needs no permissions and no network.
+full-screen WebView, and it carries the multiplayer link over Bluetooth. The app
+has no internet access; its only permissions are the Bluetooth ones.
 
-**Status:** the sources here have been syntax-checked but an APK has not yet been
-built from them or run on a device.
+**Status:** the APK builds and passes signature and manifest checks in CI. It has
+not been run on a device by the author, and the Bluetooth link in particular is
+untested on real phones.
 
 ## What the wrapper does
 
@@ -16,6 +18,19 @@ built from them or run on a device.
   garage it leaves the app.
 - Pauses the race and silences the audio when the app goes to the background.
 - Keeps the system's edge-swipe gestures off the on-screen controls (Android 10+).
+- Gives the page a small Bluetooth bridge (`window.RRNative`) for 2–4 player races:
+  classic Bluetooth serial sockets, one phone listening and up to three connecting.
+  The page polls the bridge once a frame; nothing is pushed into the page from a
+  Bluetooth thread.
+
+### Bluetooth permissions
+
+- Android 12 and newer: *Nearby devices* (`BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN`,
+  `BLUETOOTH_ADVERTISE`), asked for the first time you host or join. Scanning is
+  declared `neverForLocation`.
+- Android 11 and older: `BLUETOOTH`, `BLUETOOTH_ADMIN`, and location, which those
+  versions require before they will report nearby devices. Location must also be
+  switched on while searching. Phones that are already paired can join without it.
 
 Requires Android 7.0 (API 24) or later with an up-to-date Android System WebView.
 
@@ -27,7 +42,7 @@ Requires Android 7.0 (API 24) or later with an up-to-date Android System WebView
 
 - **Actions → Android APK → Run workflow** produces the APK as a downloadable
   artifact of the run.
-- Pushing a tag such as `v1.1` also creates a release with the APK attached.
+- Pushing a tag such as `v1.2` also creates a release with the APK attached.
 
 Signing: add the repository secrets `ANDROID_KEYSTORE_BASE64` (your keystore,
 base64-encoded), `ANDROID_KS_ALIAS` and `ANDROID_KS_PASS` to sign every build

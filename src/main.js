@@ -1,6 +1,6 @@
 // Redline Riot — game loop, race rules, camera and glue.
 import * as THREE from 'three';
-import { TRACKS, BIKES, RIVALS, PRIZES } from './config.js';
+import { TRACKS, BIKES, RIVALS, PRIZES, WEAPONS, PERKS, perksFor, rivalWeapon } from './config.js';
 import { clamp, lerp, damp } from './util.js';
 import { Track, World, RH, SH, START_S } from './track.js';
 import { Atmosphere } from './sky.js';
@@ -12,6 +12,7 @@ import { Biker } from './bikers.js';
 import { Traffic } from './traffic.js';
 import { setNight } from './models.js';
 import { Grass } from './grass.js';
+import { Session, makeTransport } from './net.js';
 
 const QUALITY = {
   low: { post: false, shadow: 0, pr: 1.0, msaa: 0, blurTaps: 1, cloudOct: 3, particles: 240, rain: 900, view: 900, grass: 0, atlas: 1024, road: 1024 },
@@ -23,10 +24,25 @@ const Q_ORDER = ['auto', 'low', 'medium', 'high', 'ultra'];
 const SAVE_KEY = 'redline-riot-v1';
 
 function loadSave() {
-  const d = { cash: 0, bikes: [true, false, false], bike: 0, track: 0, best: {}, quality: 'auto', muted: false, music: true };
+  const d = { cash: 0, bikes: [true], bike: 0, track: 0, best: {}, quality: 'auto', muted: false, music: true, weapons: {}, weapon: null, autoGas: false, name: '' };
   try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s && typeof s === 'object') Object.assign(d, s); } catch (_) { /* storage unavailable */ }
+  if (!Array.isArray(d.bikes)) d.bikes = [true];
+  while (d.bikes.length < BIKES.length) d.bikes.push(false);
+  if (!d.best || typeof d.best !== 'object') d.best = {};
+  if (typeof d.cleared !== 'number') {       // a save from before levels existed: count the routes already finished on the podium
+    let c = 0; while (c < 4 && d.best[TRACKS[c].id] && d.best[TRACKS[c].id] <= 3) c++;
+    d.cleared = c;
+  }
+  d.cleared = clamp(d.cleared | 0, 0, TRACKS.length);
+  if (!d.weapons || typeof d.weapons !== 'object') d.weapons = {};
+  if (d.weapon && !d.weapons[d.weapon]) d.weapon = null;
   return d;
 }
+// leathers for the people in a multiplayer race, by seat
+const SEATS = [
+  { jacket: '#e6e6e8', helmet: '#f2f2f2', number: 7 }, { jacket: '#ffd23a', helmet: '#1a1a1c', number: 21 },
+  { jacket: '#39c6ff', helmet: '#f2f2f2', number: 44 }, { jacket: '#ff5fa2', helmet: '#1a1a1c', number: 99 },
+];
 
 const A = {}, B = {}, TT = {};
 const _v = new THREE.Vector3(), _tp = new THREE.Vector3(), _tl = new THREE.Vector3(), _f = new THREE.Vector3(), _r = new THREE.Vector3();
@@ -39,7 +55,10 @@ class Game {
     this.audio.muted = !!this.save.muted; this.audio.musicOn = this.save.music !== false;
     let urlQ = null; try { urlQ = new URLSearchParams(location.search).get('q'); } catch (_) { /* ignore */ }
     this.qName = QUALITY[urlQ] ? urlQ : (Q_ORDER.includes(this.save.quality) ? this.save.quality : 'auto');
-    this.sel = { track: clamp(this.save.track | 0, 0, TRACKS.length - 1), bike: this.save.bikes[this.save.bike] ? this.save.bike : 0 };
+    this.perks = perksFor(this.save.cleared);
+    this.sel = { track: clamp(this.save.track | 0, 0, Math.min(this.save.cleared, TRACKS.length - 1)), bike: this.save.bikes[this.save.bike] ? this.save.bike : 0, weapon: this.save.weapon };
+    this.input.autoGas = !!this.save.autoGas;
+    this.net = null; this.mp = null; this.clockFn = null; this.humans = [];
     this.hud = new Hud(this);
 
     let r;
@@ -54,7 +73,7 @@ class Game {
     this._applyQuality();
     addEventListener('resize', () => this.resize());
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && (this.phase === 'race' || this.phase === 'countdown') && !this.paused) this.togglePause();
+      if (document.hidden && !this.mp && (this.phase === 'race' || this.phase === 'countdown') && !this.paused) this.togglePause();
       const ctx = this.audio.ctx;      // stop the synthesiser while the page is in the background
       if (ctx) { if (document.hidden) ctx.suspend().catch(() => {}); else ctx.resume().catch(() => {}); }
     });
@@ -109,33 +128,66 @@ class Game {
     this.post.setScene(scene, this.camera, def);
     this.headlight = null;
     if (def.night) { const h = this.headlight = new THREE.SpotLight(0xfff0d8, 3200, 170, 0.52, 0.8, 1.7); scene.add(h, h.target); }
-    const bike = BIKES[this.sel.bike];
-    this.player = new Biker(this, { isPlayer: true, name: 'YOU', number: 7, color: bike.color, jacket: '#e6e6e8', helmet: '#f2f2f2', vmax: bike.vmax, accel: bike.accel, handling: bike.handling });
-    this.rivals = RIVALS.map((r) => new Biker(this, { name: r.name, number: r.number, color: r.color, helmet: r.helmet, aggr: r.aggr, weapon: r.weapon,
-      vmax: lerp(def.rivals[0], def.rivals[1], (r.skill - 0.88) / 0.12), accel: 10.5 + (r.skill - 0.88) * 30 }));
+    const bike = BIKES[this.sel.bike], pk = this.perks, mp = this.mp;
+    const me = { isPlayer: true, name: 'YOU', number: 7, color: bike.color, jacket: '#e6e6e8', helmet: '#f2f2f2', vmax: bike.vmax, accel: bike.accel, handling: bike.handling,
+      health: 100 + pk.hp, armor: pk.armor, nitroCap: pk.nitro, id: 0 };
+    const ai = (r, k, id, remote) => new Biker(this, { name: r.name, number: r.number, color: r.color, helmet: r.helmet, build: r.build, skin: r.skin, id, remote,
+      aggr: Math.min(1.25, r.aggr * def.rivalAggr), weapon: rivalWeapon(def, k), health: def.rivalHealth,
+      vmax: lerp(def.rivals[0], def.rivals[1], (r.skill - 0.88) / 0.12), accel: 10.5 + (r.skill - 0.88) * 30 + def.rivalAccel });
     this.cops = [];
-    for (let k = 0; k < def.cops; k++) this.cops.push(new Biker(this, { isCop: true, name: 'Officer', color: '#f4f4f4', jacket: '#16244c', helmet: '#f4f4f4', vmax: 70, accel: 20, aggr: 1, weapon: 'baton', health: 130 }));
+    if (mp) {
+      // same roster on every phone: people first, then AI to fill the grid
+      this.rivals = []; this.byId = {};
+      for (const r of mp.roster) {
+        let b;
+        if (r.id === mp.myId) b = this.player = new Biker(this, { ...me, ...SEATS[r.id], id: r.id, name: r.name });
+        else if (r.human) b = new Biker(this, { human: true, remote: true, id: r.id, name: r.name, ...SEATS[r.id], color: BIKES[r.bike].color, vmax: BIKES[r.bike].vmax, accel: 1, skin: r.skin });
+        else b = ai(RIVALS[r.rival], r.rival, r.id, !mp.host);
+        if (b !== this.player) this.rivals.push(b);
+        this.byId[r.id] = b;
+      }
+    } else {
+      this.player = new Biker(this, me);
+      this.rivals = RIVALS.map((r, k) => ai(r, k, k + 1, false));
+      for (let k = 0; k < def.cops; k++) this.cops.push(new Biker(this, { isCop: true, name: 'Officer', color: '#f4f4f4', jacket: '#16244c', helmet: '#f4f4f4', vmax: 70, accel: 20, aggr: 1, weapon: 'baton', health: 130, id: 20 + k }));
+    }
     this.bikers = [this.player, ...this.rivals, ...this.cops];
+    this.humans = this.bikers.filter((b) => b.human);
     this.traffic = new Traffic(this);
     this.gridReset();
     this.camSnap = true;
   }
 
   gridReset() {
-    const order = [...this.rivals].sort((a, b) => b.vmax - a.vmax);
-    order.forEach((r, idx) => { r.reset(START_S + (9 - idx) * 4.6, idx % 2 ? 1.9 : -1.9); r.setWeapon(r.o.weapon || null); });
-    this.player.reset(START_S, 1.9); this.player.setWeapon(null); this.applyBike();
+    // fastest AI at the front, people at the back; every phone sorts the same way
+    const order = [this.player, ...this.rivals].sort((a, b) => (a.human ? 1 : 0) - (b.human ? 1 : 0) || (a.human ? a.id - b.id : b.vmax - a.vmax || a.id - b.id));
+    const first = 10 - order.length;
+    order.forEach((r, k) => { const idx = first + k; r.reset(START_S + (9 - idx) * 4.6, idx % 2 ? 1.9 : -1.9); if (r !== this.player) r.setWeapon(r.o.weapon || null); });
+    const w = this.save.weapon;
+    this.player.setWeapon(w && this.save.weapons[w] ? w : null); this.applyBike();
     for (const c of this.cops) { c.reset(0, 0); c.out = true; c.model.root.visible = false; }
     this.traffic.reset(); this.fx.clear();
     this.finishOrder = []; this.copDist = -1; this.raceClock = 0; this.sector = 0; this.sectorT0 = 0; this.splits = []; this.towerT = 0; this.raceT = 0;
     this.world.setStartLights(0); this.raceCash = 0; this.copIdx = 0; this.bustT = 0; this.endKind = null; this.airBonus = 0;
     this.stats = { takedowns: 0, cops: 0, near: 0, crashes: 0 };
-    this.slowmo = 0; this.hitStop = 0; this.hitFx = 0; this.shakeAmt = 0; this.camX = 1.9;
+    this.slowmo = 0; this.hitStop = 0; this.hitFx = 0; this.shakeAmt = 0; this.camX = this.player.x; this.killer = null;
   }
 
   applyBike() {
-    const b = BIKES[this.sel.bike], p = this.player;
-    p.vmax = b.vmax; p.accel = b.accel; p.handling = b.handling; p.model.mats[0].color.set(b.color);
+    const b = BIKES[this.sel.bike], p = this.player, pk = this.perks;
+    p.vmax = b.vmax; p.accel = b.accel; p.handling = b.handling * (1 + pk.grip); p.model.paint.color.set(b.color);
+    p.maxHealth = 100 + pk.hp; p.health = p.maxHealth; p.armor = pk.armor; p.nitroCap = 1 + pk.nitro;
+  }
+
+  // Synchronised clock in seconds: the host's clock in multiplayer, the local one otherwise.
+  clock() { return this.clockFn ? this.clockFn() : this.net ? this.net.time() : performance.now() / 1000; }
+  // True while riders are being simulated (in multiplayer the world keeps running after you finish).
+  get racing() { return this.phase === 'race' || !!(this.mp && this.mp.live); }
+  // Who an AI rider should measure itself against: the nearest person still racing.
+  targetFor(b) {
+    let best = this.player, bd = 1e9;
+    if (this.mp) for (const h of this.humans) { if (h.out || h.dead || h.finished) continue; const d = Math.abs(h.s - b.s); if (d < bd) { bd = d; best = h; } }
+    return best;
   }
 
   groundY(T, x) {
@@ -152,13 +204,15 @@ class Game {
     this.phase = 'menu'; this.paused = false;
     this.gridReset();
     this.hud.show('menu', true); this.hud.show('hud', false); this.hud.show('touch', false); this.hud.show('results', false); this.hud.show('pause', false);
+    if (this.sel.weapon) this.player.setWeapon(this.sel.weapon);
     this.hud.buildMenu(); this.hud.lights(-1);
     this.audio.idle(); this.audio.setMusic(0.5);
     this.camSnap = true; this.fade = 0;
   }
 
   selectTrack(i) {
-    if (i === this.sel.track || this.phase !== 'menu') return;
+    if (i === this.sel.track || this.phase !== 'menu' || this.mp) return;
+    if (i > this.save.cleared) { this.audio.deny(); return; }        // locked until the level before it is cleared
     this.sel.track = i; this.save.track = i; this.store();
     this.load(i, () => this.toMenu());
   }
@@ -169,14 +223,32 @@ class Game {
     this.applyBike(); this.hud.buildMenu();
   }
 
+  selectWeapon(id) {
+    this.sel.weapon = id;
+    const owned = !id || this.save.weapons[id];
+    if (owned) { this.save.weapon = id; this.store(); }
+    this.player.setWeapon(id);                 // show it in the rider's hand in the garage
+    this.hud.buildMenu();
+  }
+
+  // What the big button does right now: buy the selected bike or weapon, or race.
+  offer() {
+    const s = this.save, pk = this.perks, i = this.sel.bike, b = BIKES[i], w = this.sel.weapon;
+    if (!s.bikes[i]) return { kind: 'bike', name: b.name, price: b.price, locked: b.perk && !pk.bikes[b.id] ? PERKS.findIndex((p) => p.bike === b.id) + 1 : 0 };
+    if (w && !s.weapons[w]) return { kind: 'weapon', name: WEAPONS[w].name, price: WEAPONS[w].price, locked: pk.weapons[w] ? 0 : WEAPONS[w].unlock };
+    return null;
+  }
+
   pressStart() {
     if (this.phase !== 'menu') return;
-    const i = this.sel.bike, b = BIKES[i];
-    if (!this.save.bikes[i]) {
-      if (this.save.cash < b.price) return;
-      this.save.cash -= b.price; this.save.bikes[i] = true; this.save.bike = i; this.store();
-      this.audio.cash(); this.hud.buildMenu(); return;
+    const o = this.offer(), s = this.save;
+    if (o) {
+      if (o.locked || s.cash < o.price) { this.audio.deny(); return; }
+      s.cash -= o.price;
+      if (o.kind === 'bike') { s.bikes[this.sel.bike] = true; s.bike = this.sel.bike; } else { s.weapons[this.sel.weapon] = true; s.weapon = this.sel.weapon; }
+      this.store(); this.audio.cash(); this.hud.buildMenu(); return;
     }
+    if (this.mp) return;
     this.startRace();
   }
 
@@ -188,6 +260,7 @@ class Game {
     this.load(this.sel.track, () => this.toMenu());
   }
   toggleSound() { this.audio.setMuted(!this.audio.muted); this.save.muted = this.audio.muted; this.store(); this.hud.refreshOpts(); }
+  toggleAutoGas() { this.input.autoGas = !this.input.autoGas; this.save.autoGas = this.input.autoGas; this.store(); this.hud.refreshOpts(); }
   toggleMusic() { this.audio.musicOn = !this.audio.musicOn; this.audio.setMusic(0.5); this.save.music = this.audio.musicOn; this.store(); this.hud.refreshOpts(); }
   store() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.save)); } catch (_) { /* storage unavailable */ } }
 
@@ -201,15 +274,21 @@ class Game {
     this.audio.setMusic(0.2);
     this.input.take();
   }
-  retry() { this.hud.show('results', false); this.startRace(); }
+  retry() { if (this.mp) return; this.hud.show('results', false); this.startRace(); }
   nextRoute() {
-    if (this.sel.track >= TRACKS.length - 1) return this.toMenu();
+    if (this.mp || this.sel.track >= TRACKS.length - 1 || this.sel.track + 1 > this.save.cleared) return this.toMenu();
     this.hud.show('results', false); this.hud.show('hud', false);
     this.sel.track++; this.save.track = this.sel.track; this.store();
     this.load(this.sel.track, () => this.startRace());
   }
   togglePause() {
     if (this.phase !== 'race' && this.phase !== 'countdown') return;
+    if (this.mp) {                     // a shared race cannot stop: the sheet only offers a way out
+      const open = this.hud.el.pause.classList.contains('hide');
+      this.hud.el.pauseSub.textContent = 'The race carries on for everyone else.';
+      this.hud.pauseMode(true); this.hud.show('pause', open); return;
+    }
+    this.hud.pauseMode(false);
     this.paused = !this.paused;
     this.hud.el.pauseSub.textContent = this.def.name + ' — ' + (this.player.s / 1000).toFixed(1) + ' km in';
     this.hud.show('pause', this.paused);
@@ -217,14 +296,15 @@ class Game {
   }
   toggleCam() { this.camMode = (this.camMode + 1) % 2; }
 
-  rank() {
-    const p = this.player; let n = 1;
-    for (const r of this.rivals) { if (r.finished ? (!p.finished || r.finishPos < p.finishPos) : (!p.finished && r.s > p.s)) n++; }
-    return n;
+  // Running order: finishers by time, then everyone still riding by distance, then riders who are out.
+  standings() {
+    const key = (b) => (b.finished ? 0 : (b.dead || b.out) ? 2 : 1);
+    return [this.player, ...this.rivals].sort((a, b) => key(a) - key(b) || (a.finished ? a.finishT - b.finishT : b.s - a.s));
   }
+  rank() { return this.standings().indexOf(this.player) + 1; }
   near(b) { return Math.abs(b.s - this.player.s) < 130; }
   shake(a) { this.shakeAmt = Math.max(this.shakeAmt, a); }
-  bonus(n, text, kind = 'good') { this.raceCash += n; this.hud.message(`${text} +$${n}`, kind); this.audio.cash(); }
+  bonus(n, text, kind = 'good') { this.raceCash += n; this.bonusCash = (this.bonusCash || 0) + n; this.hud.message(`${text} +$${n}`, kind); this.audio.cash(); }
 
   playerAttack(type) {
     const p = this.player; if (p.state !== 'ride' || p.finished) return;
@@ -238,36 +318,63 @@ class Game {
     p.attack(type, side);
   }
 
+  // One rider lands a blow on another. A bare-handed punch on an armed rider can take the weapon.
+  strike(by, victim, h) {
+    let snatch = null;
+    if (!h.kick && !h.weapon && !by.weapon && victim.weapon && Math.random() < (by.isPlayer ? 0.42 : 0.14)) snatch = victim.weapon;
+    if (victim.remote) {                       // their own phone decides what the blow does to them
+      if (this.net) this.net.sendHit(by.id, victim.id, h, snatch);
+      this.onHit(by, victim, h.dmg, h);
+    } else victim.takeHit(h, by);
+    if (snatch) this.snatched(by, victim, snatch);
+  }
+  snatched(by, victim, w) {
+    if (victim.weapon === w) victim.setWeapon(null);
+    by.setWeapon(w);
+    const name = (WEAPONS[w] ? WEAPONS[w].name : w).toUpperCase();
+    if (by.isPlayer) this.hud.message('GRABBED THE ' + name, 'info');
+    else if (victim.isPlayer) this.hud.message(by.name.toUpperCase() + ' TOOK YOUR ' + name, 'bad');
+  }
+  // A blow from another phone aimed at a rider this phone owns.
+  mpHit(fromId, toId, h, snatch) {
+    const by = this.byId && this.byId[fromId], v = this.byId && this.byId[toId];
+    if (!by || !v || v.remote || v.state !== 'ride' || v.inv > 0 || v.out) return;
+    v.takeHit(h, by);
+    if (snatch && v.weapon === snatch) { v.setWeapon(null); if (v.isPlayer) this.hud.message(by.name.toUpperCase() + ' TOOK YOUR ' + (WEAPONS[snatch] ? WEAPONS[snatch].name : snatch).toUpperCase(), 'bad'); }
+  }
+  mpCredit(victimId, dead) {
+    const v = this.byId && this.byId[victimId]; if (!v || this.phase !== 'race') return;
+    this.stats.takedowns++; this.bonus(dead ? 500 : 150, v.name.toUpperCase() + (dead ? ' IS OUT!' : ' DOWN!'));
+  }
+
   // event hooks called by Biker
   onSwing(b) { if (this.near(b)) this.audio.whoosh(); }
-  onHit(by, victim, dmg, kick) {
+  onHit(by, victim, dmg, h) {
     victim.lastHitBy = by; victim.lastHitT = this.time;
-    const a = by.model.root.position, c = victim.model.root.position;
-    this.fx.flash((a.x + c.x) / 2, (a.y + c.y) / 2 + 1.15, (a.z + c.z) / 2, 1.5);
-    this.fx.sparks((a.x + c.x) / 2, (a.y + c.y) / 2 + 1.15, (a.z + c.z) / 2, 0, 1, 0, by.weapon ? 9 : 4, 5);
-    this.audio.punch(dmg > 12);
-    if (victim.isPlayer) { this.hitFx = 1; this.shake(0.55); }
-    if (by.isPlayer) {
-      this.hitStop = 0.05; this.shake(0.22);
-      if (!by.weapon && victim.weapon && !kick && Math.random() < 0.36) {
-        const w = victim.weapon === 'baton' ? 'club' : victim.weapon;
-        by.setWeapon(w); victim.setWeapon(null);
-        this.hud.message('GRABBED THE ' + w.toUpperCase(), 'info');
-      }
-    }
+    const a = by.model.root.position, c = victim.model.root.position, blade = h.weapon === 'machete' || h.weapon === 'katana';
+    this.fx.flash((a.x + c.x) / 2, (a.y + c.y) / 2 + 1.15, (a.z + c.z) / 2, h.weapon ? 2.2 : 1.2);
+    this.fx.sparks((a.x + c.x) / 2, (a.y + c.y) / 2 + 1.15, (a.z + c.z) / 2, 0, 1, 0, h.weapon ? 12 : 3, blade ? 8 : 5);
+    if (this.near(victim)) { if (blade) this.audio.slash(); else this.audio.punch(dmg > 12); }
+    if (victim.isPlayer) { this.hitFx = Math.min(1.6, 0.35 + dmg / 40); this.shake(0.3 + dmg / 60); }
+    if (by.isPlayer) { if (!this.mp) this.hitStop = h.weapon ? 0.07 : 0.04; this.shake(h.weapon ? 0.35 : 0.18); }
   }
   onCrash(b, cause, by) {
-    const p = b.model.root.position;
+    const p = b.model.root.position, dead = cause === 'dead';
     if (this.near(b)) { this.audio.crash(); this.fx.sparks(p.x, p.y + 0.5, p.z, 0, 3, 0, 26, 9); this.fx.debris(p.x, p.y, p.z, 0, 0); }
+    if (b.remote) return;                       // the phone that owns this rider hands out the credit
+    const who = by || (b.lastHitBy && this.time - b.lastHitT < 3 ? b.lastHitBy : null);
+    if (who && who.remote && who.human && this.net) this.net.sendCredit(who.id, b.id, dead);
     if (b.isPlayer) {
-      this.slowmo = 0.7; this.shake(1.3); this.stats.crashes++;
-      b.dmg = Math.min(100, b.dmg + (cause === 'ko' ? 6 : cause === 'car' ? 20 : 13));
-      if (cause !== 'wreck') this.hud.message(cause === 'ko' ? 'KNOCKED OFF!' : 'WIPEOUT!', 'bad');
+      if (!this.mp) this.slowmo = 0.7;
+      this.shake(1.3); this.stats.crashes++;
+      b.dmg = Math.min(100, b.dmg + (cause === 'ko' || dead ? 6 : cause === 'car' ? 20 : 13));
+      if (dead) { this.killer = who; this.endRace('wasted'); }
+      else if (cause !== 'wreck') this.hud.message(cause === 'ko' ? 'KNOCKED OFF!' : 'WIPEOUT!', 'bad');
       return;
     }
-    const credited = (by && by.isPlayer) || (b.lastHitBy && b.lastHitBy.isPlayer && this.time - b.lastHitT < 3);
-    if (credited && this.phase === 'race') {
-      if (b.isCop) { this.stats.cops++; this.bonus(400, 'COP DOWN!'); } else { this.stats.takedowns++; this.bonus(150, b.name.toUpperCase() + ' DOWN!'); }
+    if (who && who.isPlayer && this.phase === 'race') {
+      if (b.isCop) { this.stats.cops++; this.bonus(400, 'COP DOWN!'); }
+      else { this.stats.takedowns++; this.bonus(dead ? 500 : 150, b.name.toUpperCase() + (dead ? ' IS OUT!' : ' DOWN!')); }
     }
   }
   onLand(b, impact, airT) {
@@ -290,7 +397,7 @@ class Game {
   onRemount() { /* nothing extra */ }
   onFinish(b) {
     if (b.isCop) return;
-    this.finishOrder.push(b); b.finishPos = this.finishOrder.length; b.finishT = this.raceClock;
+    this.finishOrder.push(b); b.finishPos = this.finishOrder.length; if (!b.remote) b.finishT = this.raceClock;
     if (b.isPlayer) this.endRace('finish');
   }
 
@@ -300,40 +407,60 @@ class Game {
     const pos = this.rank();
     if (kind === 'finish') { this.hud.message(pos === 1 ? 'WINNER!' : `${pos}${ordinal(pos).toUpperCase()} PLACE`, 'good'); this.audio.fanfare(pos <= 3); }
     else if (kind === 'busted') { this.hud.message('BUSTED!', 'warn'); this.audio.fanfare(false); }
+    else if (kind === 'wasted') { this.hud.message('WASTED', 'bad'); this.audio.fanfare(false); this.endT = 3.2; }
     else { this.hud.message('BIKE WRECKED', 'bad'); this.audio.fanfare(false); }
     this.orbit = 0.5;
   }
 
   showResults() {
     this.phase = 'results';
-    const kind = this.endKind, pos = this.rank(), def = this.def, st = this.stats, rows = [];
-    let total = 0, title, sub, good = true;
+    const kind = this.endKind, pos = this.rank(), def = this.def, st = this.stats, rows = [], mp = this.mp, pk = this.perks;
+    let total = 0, title, sub, good = true, perk = null;
     if (kind === 'finish') {
-      const prize = Math.round(PRIZES[pos - 1] * def.prize / 10) * 10; total += prize;
-      title = pos === 1 ? 'WINNER' : `${pos}${ordinal(pos).toUpperCase()} PLACE`; good = pos <= 3;
+      const prize = Math.round(PRIZES[pos - 1] * def.prize * (1 + pk.prize) / 10) * 10; total += prize;
+      title = pos === 1 ? 'WINNER' : `${pos}${ordinal(pos).toUpperCase()} PLACE`; good = pos <= def.qualify;
       const t = this.raceT;
       sub = `${def.name} · ${Math.floor(t / 60)}:${(t % 60 < 10 ? '0' : '') + (t % 60).toFixed(1)}`;
       rows.push(['Finishing prize', '$' + money(prize)]);
-      const best = this.save.best[def.id]; if (!best || pos < best) this.save.best[def.id] = pos;
+      if (!mp) {
+        const best = this.save.best[def.id]; if (!best || pos < best) this.save.best[def.id] = pos;
+        const idx = def.level - 1;
+        if (pos <= def.qualify && idx === this.save.cleared) {
+          // first time through: the next level opens and its perk is yours
+          this.save.cleared++; this.perks = perksFor(this.save.cleared);
+          const k = PERKS[idx], bonus = 500 * def.level + (k.cash || 0); total += bonus;
+          rows.push([`Level ${def.level} cleared`, '$' + money(bonus)]);
+          perk = k.text + (this.save.cleared < TRACKS.length ? ` · Level ${def.level + 1} unlocked` : '');
+        } else if (pos > def.qualify) sub += ` · finish ${def.qualify === 1 ? '1st' : 'in the top ' + def.qualify} to clear`;
+      }
     } else if (kind === 'busted') { title = 'BUSTED'; sub = 'The officer would like a word.'; good = false; rows.push(['Fine', '−$500']); total -= 500; }
-    else { title = 'WRECKED'; sub = 'That bike is not going anywhere.'; good = false; rows.push(['Repairs', '−$400']); total -= 400; }
-    const td = st.takedowns * 150 + st.cops * 400;
-    if (td) { rows.push([`Takedowns × ${st.takedowns + st.cops}`, '$' + money(td)]); total += td; }
+    else if (kind === 'wasted') {
+      const k = this.killer, w = this.player.lastWeaponHit;
+      title = 'WASTED'; good = false; rows.push(['Hospital bill', '−$800']); total -= 800;
+      sub = k ? `${k.name} and that ${w && WEAPONS[w] ? WEAPONS[w].name.toLowerCase() : 'blade'} ended your race.` : 'Your race ends on the tarmac.';
+    } else { title = 'WRECKED'; sub = 'That bike is not going anywhere.'; good = false; rows.push(['Repairs', '−$400']); total -= 400; }
+    const extra = this.bonusCash || 0; this.bonusCash = 0;
+    const tdN = st.takedowns + st.cops, air = this.airBonus, tdCash = extra - air;
+    if (tdN && tdCash > 0) { rows.push([`Takedowns × ${tdN}`, '$' + money(tdCash)]); total += tdCash; }
     if (st.near) { rows.push([`Near misses × ${st.near}`, '$' + money(st.near * 40)]); total += st.near * 40; }
-    if (this.airBonus) { rows.push(['Air time', '$' + money(this.airBonus)]); total += this.airBonus; }
+    if (air) { rows.push(['Air time', '$' + money(air)]); total += air; }
     this.save.cash = Math.max(0, this.save.cash + total); this.store();
     rows.push(['Race total', (total < 0 ? '−$' : '$') + money(Math.abs(total)), true]);
     rows.push(['Wallet', '$' + money(this.save.cash)]);
-    // race classification: finishers by time, then everyone still on the road by distance
-    const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60 < 10 ? '0' : '') + (t % 60).toFixed(2)}`;
-    const order = [this.player, ...this.rivals].sort((a, b) => (a.finished ? a.finishPos : 99) - (b.finished ? b.finishPos : 99) || b.s - a.s);
-    const lead = order[0].finished ? order[0].finishT : 0;
-    const cls = order.map((b, i) => ({ pos: i + 1, name: b.name.toUpperCase(), me: b.isPlayer, time: !b.finished ? (kind !== 'finish' && b.isPlayer ? 'DNF' : '—') : i === 0 ? fmt(b.finishT) : '+' + (b.finishT - lead).toFixed(2) }));
-    const shown = cls.filter((c) => c.pos <= 5 || c.me);
     const sec = this.splits.length ? this.splits.map((t, i) => `S${i + 1} ${t.toFixed(2)}`).join('  ·  ') : '';
-    this.hud.show('touch', false);
-    this.hud.results({ title, sub, rows, good, cls: shown, sec, next: kind === 'finish' && pos <= 3 && this.sel.track < TRACKS.length - 1 });
+    this.hud.show('touch', false); this.hud.show('pause', false);
+    const next = !mp && kind === 'finish' && this.sel.track < TRACKS.length - 1 && this.sel.track + 1 <= this.save.cleared;
+    this.hud.results({ title, sub, rows, good, cls: this.classification(), sec, next, perk, mp: mp ? { host: mp.host } : null });
     this.audio.idle(); this.audio.setMusic(0.45);
+  }
+
+  // Race classification for the results sheet: finishers by time, then everyone still on the road by distance.
+  classification() {
+    const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60 < 10 ? '0' : '') + (t % 60).toFixed(2)}`;
+    const order = this.standings(), lead = order[0].finished ? order[0].finishT : 0;
+    const cls = order.map((b, i) => ({ pos: i + 1, name: b.name.toUpperCase(), me: b.isPlayer, human: b.human,
+      time: b.finished ? (i === 0 ? fmt(b.finishT) : '+' + (b.finishT - lead).toFixed(2)) : b.dead || b.out ? 'OUT' : b.isPlayer && this.endKind !== 'finish' ? 'DNF' : '—' }));
+    return cls.filter((c) => c.pos <= 5 || c.me || (this.mp && c.human));
   }
 
   // Three timed sectors per route, compared against the best you have set.
@@ -352,17 +479,17 @@ class Game {
 
   // Who is directly ahead and behind, and by how many seconds.
   intervals() {
-    const p = this.player, list = [p, ...this.rivals].sort((a, b) => (a.finished || b.finished) ? (a.finished ? a.finishPos : 99) - (b.finished ? b.finishPos : 99) : b.s - a.s);
+    const p = this.player, list = this.standings();
     const i = list.indexOf(p), v = Math.max(p.v, 28);
-    const row = (b, pos) => (b ? { pos, name: b.name.toUpperCase(), gap: b.finished || p.finished ? null : (b.s - p.s) / v } : null);
+    const row = (b, pos) => (b ? { pos, name: b.name.toUpperCase(), gap: b.finished || p.finished || b.dead || b.out ? null : (b.s - p.s) / v } : null);
     return { ahead: row(list[i - 1], i), me: i + 1, behind: row(list[i + 1], i + 2) };
   }
 
   collide(dt) {
     const p = this.player, bs = this.bikers;
     for (const b of bs) {
-      if (b.out || b.state !== 'ride') continue;
-      for (const c of this.traffic.cars) {
+      if (b.out || b.state !== 'ride' || b.remote) continue;
+      for (const c of this.traffic.near(b)) {
         if (!c.active) continue;
         const rel = b.v - c.v, ds = c.s - b.s;
         if (Math.abs(ds) > c.halfL + 1.0 + Math.abs(rel) * dt) continue;
@@ -373,9 +500,8 @@ class Game {
           }
           continue;
         }
-        const cp = c.model.root.position;
         if (c.dir < 0 || Math.abs(rel) > 13) {
-          b.crash('car', (dx >= 0 ? 1 : -1) * 3.5); c.slowT = 1.6;
+          b.crash('car', (dx >= 0 ? 1 : -1) * 3.5);
           if (b.isPlayer) this.audio.horn();
         } else if (Math.abs(dx) < c.halfW * 0.75 && ds > 0) {
           const hard = b.v - c.v > 3;
@@ -383,7 +509,7 @@ class Game {
           if (b.isPlayer && hard) { b.dmg = Math.min(100, b.dmg + 5); this.shake(0.6); this.audio.thud(); }
         } else {
           b.x += Math.sign(dx || 1) * ov; b.pushVx += Math.sign(dx || 1) * 1.6; b.v *= 0.985; b.scrape = 1;
-          if (this.near(b)) this.fx.sparks((cp.x + b.model.root.position.x) / 2, cp.y + 0.7, (cp.z + b.model.root.position.z) / 2, 0, 1, 0, 3, 5);
+          if (this.near(b) && c.model) { const cp = c.model.root.position; this.fx.sparks((cp.x + b.model.root.position.x) / 2, cp.y + 0.7, (cp.z + b.model.root.position.z) / 2, 0, 1, 0, 3, 5); }
           if (b.isPlayer) { b.dmg = Math.min(100, b.dmg + 2); this.shake(0.3); }
         }
       }
@@ -396,18 +522,22 @@ class Game {
         if (Math.abs(ds) > 1.9 || Math.abs(dx) > 0.78) continue;
         if (Math.abs(ds) > 1.2) {
           const rear = ds > 0 ? a : b, front = ds > 0 ? b : a;
+          if (rear.remote) continue;
           if (rear.v > front.v) rear.v = Math.max(0, front.v - 0.5);
           rear.pushVx += (rear.x >= front.x ? 1 : -1) * 0.8;
         } else {
-          const sg = dx >= 0 ? 1 : -1, ov = 0.78 - Math.abs(dx);
-          a.x -= sg * ov / 2; b.x += sg * ov / 2; a.pushVx -= sg * 0.6; b.pushVx += sg * 0.6;
+          // each phone only moves the riders it owns; the other side does the same from its end
+          const sg = dx >= 0 ? 1 : -1, ov = 0.78 - Math.abs(dx), ka = b.remote ? 1 : 0.5, kb = a.remote ? 1 : 0.5;
+          if (!a.remote) { a.x -= sg * ov * ka; a.pushVx -= sg * 0.6; }
+          if (!b.remote) { b.x += sg * ov * kb; b.pushVx += sg * 0.6; }
         }
       }
     }
   }
 
   police(dt) {
-    const p = this.player, fr = p.s / this.track.finish, th = [0.24, 0.56];
+    if (!this.cops.length) { this.copDist = -1; return; }
+    const p = this.player, fr = p.s / this.track.finish, th = [0.2, 0.48, 0.74];
     if (this.phase === 'race' && this.copIdx < this.cops.length && fr > th[this.copIdx]) {
       const c = this.cops[this.copIdx++];
       c.vmax = p.vmax * 1.05; c.reset(Math.max(20, p.s - 120), 2.2); c.v = Math.max(22, p.v); c.setWeapon('baton');
@@ -453,21 +583,23 @@ class Game {
       else if (this.phase === 'race' && !this.paused) this.playerAttack(a);
     }
     if (this.paused) return;
+    const mp = this.mp, now = this.clock();
     if (this.phase === 'countdown') {
       // five red lights come on one by one, then all go out
-      this.cd -= dt;
+      if (mp) this.cd = 4.0 - (now - mp.t0); else this.cd -= dt;
       const n = clamp(Math.floor((4.2 - this.cd) / 0.6), 0, 5);
       if (n !== this.cdShown) { this.cdShown = n; this.world.setStartLights(n); hud.lights(n); if (n > 0) this.audio.beep(false); }
       if (this.cd <= 0) { this.world.setStartLights(0); hud.lights(-1); hud.countdown('GO!'); this.audio.beep(true); this.phase = 'race'; }
     }
-    if (this.phase === 'race' || this.phase === 'ending') {
-      this.raceClock += dt;
-      if (this.phase === 'race') { this.raceT += dt; this.sectors(); }
-      for (const b of this.bikers) b.update(dt, this.phase === 'race' ? this.input : null);
+    if (this.phase === 'race' || this.phase === 'ending' || (mp && mp.live && this.phase === 'results')) {
+      // in multiplayer every phone reads race time off the shared clock
+      if (mp) this.raceClock = Math.max(0, now - mp.t0 - 4.0); else this.raceClock += dt;
+      if (this.phase === 'race') { if (mp) this.raceT = this.raceClock; else this.raceT += dt; this.sectors(); }
+      for (const b of this.bikers) b.update(dt, this.phase === 'race' ? this.input : null, now);
       this.collide(dt); this.police(dt); this.emit(dt);
       if (this.phase === 'race' && p.dmg >= 100) { if (p.state === 'ride') p.crash('wreck', 0); this.endRace('wrecked'); }
     }
-    if (this.phase !== 'boot') this.traffic.update(dt, this.time);
+    if (this.phase !== 'boot') this.traffic.update(dt, this.time, mp && mp.live ? Math.max(0, now - mp.t0) : undefined);
     // hide anyone who would otherwise clip through the camera
     const cp = this.camera.position;
     for (const b of this.bikers) {
@@ -495,8 +627,8 @@ class Game {
       _tl.set(R.x, R.y + 0.2, R.z); k = 4.5; fovT = 55;
     } else if (this.camMode === 1) {
       tr.sample(p.s, A);
-      const up = 1.3 * Math.cos(p.lean), side = Math.sin(p.lean) * 1.3;
-      _tp.set(P.x + A.rx * side + A.tx * 0.12, P.y + up, P.z + A.rz * side + A.tz * 0.12);
+      const eye = lerp(1.52, 1.38, p.tuckW || 0), up = eye * Math.cos(p.lean), side = Math.sin(p.lean) * eye;
+      _tp.set(P.x + A.rx * side + A.tx * 0.2, P.y + up, P.z + A.rz * side + A.tz * 0.2);
       tr.sample(p.s + 30, B);
       _tl.set(B.x + B.rx * p.x, B.y + 0.9, B.z + B.rz * p.x);
       roll = -p.lean * 0.55; k = 60; fovT = 72 + sf * 12 + (p.nitroOn ? 8 : 0);
@@ -557,7 +689,7 @@ class Game {
     for (const o of this.bikers) {
       if (o === p || o.out || o.state !== 'ride') continue;
       const d = Math.abs(o.s - p.s) + Math.abs(o.x - p.x);
-      if (d < bd) { bd = d; target = { name: o.name, hp: o.health / o.maxHealth }; }
+      if (d < bd) { bd = d; target = { name: o.name + (o.weapon && WEAPONS[o.weapon] ? ' · ' + WEAPONS[o.weapon].name : ''), hp: o.health / o.maxHealth }; }
     }
     const tops = [0.2, 0.36, 0.53, 0.7, 0.86, 1.3], f = p.v / p.vmax;
     let gear = 0; while (gear < 5 && f > tops[gear]) gear++;
@@ -565,7 +697,7 @@ class Game {
     this.rpm = rpm;
     return {
       pos: this.rank(), progress: clamp(p.s / fin, 0, 1), dots, dist: Math.min(p.s, fin), total: (fin / 1000).toFixed(1), time: this.raceT, cash: this.raceCash,
-      hp: p.health / p.maxHealth, dmg: 1 - p.dmg / 100, weapon: p.weapon ? p.weapon.toUpperCase() : 'FISTS', target, speed: p.v * 3.6, rpm, gear: gear + 1, nitro: p.nitro,
+      hp: p.health / p.maxHealth, dmg: 1 - p.dmg / 100, weapon: p.weapon ? (WEAPONS[p.weapon] ? WEAPONS[p.weapon].name : p.weapon).toUpperCase() : 'FISTS', target, speed: p.v * 3.6, rpm, gear: gear + 1, nitro: p.nitro,
       cop: this.copDist >= 0 && this.copDist < 260, draft: p.draft > 0.3 && p.state === 'ride',
     };
   }
@@ -576,14 +708,17 @@ class Game {
     if (this.slowmo > 0) { this.slowmo -= rdt; dt *= 0.32; }
     if (this.hitStop > 0) { this.hitStop -= rdt; dt *= 0.06; }
     if (this.paused) dt = 0;
+    if (this.net) this.net.update();
     this.time += dt; this.timeU.value = this.time;
     this.input.update(rdt);
     this.sim(dt);
     if (this.phase === 'ending' && !this.paused) { this.endT -= rdt; if (this.endT <= 0) this.showResults(); }
+    if (this.mp && this.phase === 'results') { this.towerT -= rdt; if (this.towerT <= 0) { this.towerT = 0.5; this.hud.resultsClass(this.classification()); } }
     this.fade = Math.min(1, this.fade + rdt * 1.6);
     this.updateCamera(rdt);
     const p = this.player;
     this.atmo.update(this.camera, dt, this.time, _f.set(p.model.root.position.x, p.model.root.position.y, p.model.root.position.z));
+    this.weather(p.s);
     this.world.update(p.s, this.camera, dt, this.q.view);
     if (this.grass) { this.camera.getWorldDirection(_r); this.grass.update(this.camera, _r.x, _r.z); }
     this.fx.update(dt);
@@ -598,10 +733,60 @@ class Game {
     } else if (this.audio.ctx) this.audio._music(rdt);
   }
 
+  // Fog banks and rain squalls drift along the route, so visibility keeps changing through a race.
+  weather(s) {
+    const d = this.def, dy = d.dyn; if (!dy) return;
+    if (dy.fog) {
+      const k = 0.5 + 0.5 * Math.sin(s / dy.period * 6.283 + d.seed), f = 1 - dy.fog * k * k;
+      this.scene.fog.near = d.fog.near * f; this.scene.fog.far = d.fog.far * f;
+    }
+    if (d.rain && this.atmo.rainMat) {
+      const k = 0.55 + 0.45 * Math.sin(s / dy.period * 4.4 + d.seed * 1.7);
+      this.atmo.rainMat.uniforms.uColor.value.setRGB(0.55 * k, 0.62 * k, 0.78 * k);
+      if (this.post.enabled) this.post.u.uLens.value = k;
+    }
+  }
+
+  // ------------------------------------------------------ multiplayer
+  // Open a session over the given link ('bt' on Android, 'local' between browser tabs for testing).
+  mpOpen(kind, role, address) {
+    this.mpClose(true);
+    const tr = makeTransport(kind);
+    if (!tr) return null;
+    this.net = new Session(this, tr, role, address);
+    return this.net;
+  }
+  mpClose(quiet) {
+    if (this.net) { this.net.close(); this.net = null; }
+    const was = this.mp; this.mp = null;
+    if (was && !quiet) { this.hud.lobbyHide(); this.load(this.sel.track, () => this.toMenu()); }
+  }
+  // Host's order to load a level with a given roster; every phone builds the same world from it.
+  mpLoad(cfg, done) {
+    this.mp = { roster: cfg.roster, myId: cfg.me, host: cfg.host, live: false, t0: 0, level: cfg.level };
+    this.sel.track = cfg.level;
+    this.hud.lobbyHide(); this.hud.show('menu', false); this.hud.show('results', false); this.hud.show('pause', false);
+    this.load(cfg.level, () => { this.phase = 'menu'; this.gridReset(); this.hud.loading(true, 'WAITING FOR THE OTHER RIDERS'); done(); });
+  }
+  // Everyone is loaded: the lights start at t0 on the shared clock.
+  mpGo(t0) {
+    if (!this.mp) return;
+    this.mp.t0 = t0; this.mp.live = true;
+    this.hud.loading(false);
+    this.startRace();
+  }
+  // The session is over (host left, link dropped).
+  mpEnded(text) {
+    this.net = null; const was = this.mp; this.mp = null;
+    this.hud.lobbyHide(); this.hud.loading(false);
+    if (was) this.load(Math.min(this.sel.track, this.save.cleared), () => { this.toMenu(); this.hud.notice(text); });
+    else this.hud.notice(text);
+  }
+
   loop(t) {
     requestAnimationFrame((x) => this.loop(x));
     const now = t / 1000, rdt = clamp(now - this.last, 0.001, 0.05); this.last = now;
-    if (this.phase === 'boot' || !this.scene) return;
+    if (this.phase === 'boot' || !this.scene) { if (this.net) this.net.update(); return; }
     this.step(rdt);
     this.post.render(this.scene, this.camera);
     // adaptive resolution keeps the frame rate up on slower GPUs
