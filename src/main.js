@@ -11,12 +11,13 @@ import { Hud, ordinal, money } from './hud.js';
 import { Biker } from './bikers.js';
 import { Traffic } from './traffic.js';
 import { setNight } from './models.js';
+import { Grass } from './grass.js';
 
 const QUALITY = {
-  low: { post: false, shadow: 0, pr: 1.0, msaa: 0, blurTaps: 1, cloudOct: 3, particles: 240, rain: 900, view: 900 },
-  medium: { post: true, shadow: 1024, pr: 1.25, msaa: 2, blurTaps: 5, cloudOct: 4, particles: 420, rain: 1600, view: 1200 },
-  high: { post: true, shadow: 2048, pr: 1.5, msaa: 4, blurTaps: 8, cloudOct: 5, particles: 700, rain: 2600, view: 1500 },
-  ultra: { post: true, shadow: 4096, pr: 2.0, msaa: 4, blurTaps: 12, cloudOct: 5, particles: 900, rain: 3600, view: 1800 },
+  low: { post: false, shadow: 0, pr: 1.0, msaa: 0, blurTaps: 1, cloudOct: 3, particles: 240, rain: 900, view: 900, grass: 0, atlas: 1024, road: 1024 },
+  medium: { post: true, shadow: 1024, pr: 1.25, msaa: 2, blurTaps: 5, cloudOct: 4, particles: 420, rain: 1600, view: 1200, grass: 4500, atlas: 1024, road: 1024 },
+  high: { post: true, shadow: 2048, pr: 1.5, msaa: 4, blurTaps: 8, cloudOct: 5, particles: 700, rain: 2600, view: 1500, grass: 14000, atlas: 2048, road: 2048 },
+  ultra: { post: true, shadow: 4096, pr: 2.0, msaa: 4, blurTaps: 12, cloudOct: 5, particles: 900, rain: 3600, view: 1800, grass: 24000, atlas: 2048, road: 2048 },
 };
 const Q_ORDER = ['auto', 'low', 'medium', 'high', 'ultra'];
 const SAVE_KEY = 'redline-riot-v1';
@@ -87,12 +88,14 @@ class Game {
   build(i) {
     if (this.scene) {
       for (const b of this.bikers) b.dispose();
-      this.traffic.dispose(); this.world.dispose(); this.atmo.dispose();
+      this.traffic.dispose(); this.world.dispose(); this.atmo.dispose(); if (this.grass) this.grass.dispose();
       this.fx.soft.geo.dispose(); this.fx.soft.mat.dispose(); this.fx.add.geo.dispose(); this.fx.add.mat.dispose();
     }
     const def = this.def = TRACKS[i], scene = this.scene = new THREE.Scene();
     this.track = new Track(def);
-    this.world = new World(this.track, { timeU: this.timeU }); scene.add(this.world.group);
+    this.world = new World(this.track, { timeU: this.timeU, q: this.q }); scene.add(this.world.group);
+    this.grass = null;
+    if (this.q.grass && !def.city) { this.grass = new Grass(this.track, this.world.mat.veg.map, this.q.grass, this.timeU); scene.add(this.grass.mesh); }
     setNight(!!def.night);
     const pal = this.track.pal.grass, gc = new THREE.Color(pal[0], pal[1], pal[2]).multiplyScalar(def.night ? 0.06 : 1.5);
     this.atmo = new Atmosphere(def, this.renderer, scene, this.q, gc);
@@ -103,8 +106,8 @@ class Game {
     this.headlight = null;
     if (def.night) { const h = this.headlight = new THREE.SpotLight(0xfff0d8, 3200, 170, 0.52, 0.8, 1.7); scene.add(h, h.target); }
     const bike = BIKES[this.sel.bike];
-    this.player = new Biker(this, { isPlayer: true, name: 'YOU', color: bike.color, jacket: '#e6e6e8', helmet: '#f2f2f2', vmax: bike.vmax, accel: bike.accel, handling: bike.handling });
-    this.rivals = RIVALS.map((r) => new Biker(this, { name: r.name, color: r.color, helmet: r.helmet, aggr: r.aggr, weapon: r.weapon,
+    this.player = new Biker(this, { isPlayer: true, name: 'YOU', number: 7, color: bike.color, jacket: '#e6e6e8', helmet: '#f2f2f2', vmax: bike.vmax, accel: bike.accel, handling: bike.handling });
+    this.rivals = RIVALS.map((r) => new Biker(this, { name: r.name, number: r.number, color: r.color, helmet: r.helmet, aggr: r.aggr, weapon: r.weapon,
       vmax: lerp(def.rivals[0], def.rivals[1], (r.skill - 0.88) / 0.12), accel: 10.5 + (r.skill - 0.88) * 30 }));
     this.cops = [];
     for (let k = 0; k < def.cops; k++) this.cops.push(new Biker(this, { isCop: true, name: 'Officer', color: '#f4f4f4', jacket: '#16244c', helmet: '#f4f4f4', vmax: 70, accel: 20, aggr: 1, weapon: 'baton', health: 130 }));
@@ -120,7 +123,8 @@ class Game {
     this.player.reset(START_S, 1.9); this.player.setWeapon(null); this.applyBike();
     for (const c of this.cops) { c.reset(0, 0); c.out = true; c.model.root.visible = false; }
     this.traffic.reset(); this.fx.clear();
-    this.finishOrder = []; this.copDist = -1; this.raceT = 0; this.raceCash = 0; this.copIdx = 0; this.bustT = 0; this.endKind = null; this.airBonus = 0;
+    this.finishOrder = []; this.copDist = -1; this.raceClock = 0; this.sector = 0; this.sectorT0 = 0; this.splits = []; this.towerT = 0; this.raceT = 0;
+    this.world.setStartLights(0); this.raceCash = 0; this.copIdx = 0; this.bustT = 0; this.endKind = null; this.airBonus = 0;
     this.stats = { takedowns: 0, cops: 0, near: 0, crashes: 0 };
     this.slowmo = 0; this.hitStop = 0; this.hitFx = 0; this.shakeAmt = 0; this.camX = 1.9;
   }
@@ -144,7 +148,7 @@ class Game {
     this.phase = 'menu'; this.paused = false;
     this.gridReset();
     this.hud.show('menu', true); this.hud.show('hud', false); this.hud.show('touch', false); this.hud.show('results', false); this.hud.show('pause', false);
-    this.hud.buildMenu();
+    this.hud.buildMenu(); this.hud.lights(-1);
     this.audio.idle(); this.audio.setMusic(0.5);
     this.camSnap = true; this.fade = 0;
   }
@@ -187,7 +191,7 @@ class Game {
   startRace() {
     this.audio.init();
     this.gridReset();
-    this.phase = 'countdown'; this.cd = 3.6; this.cdShown = 4; this.paused = false;
+    this.phase = 'countdown'; this.cd = 4.0; this.cdShown = -1; this.paused = false;
     this.hud.show('menu', false); this.hud.show('results', false); this.hud.show('hud', true); this.hud.show('touch', this.input.isTouch);
     this.hud.raceStart(this.rivals.length + 1, this.rivals.length + this.cops.length);
     this.audio.setMusic(0.2);
@@ -282,7 +286,7 @@ class Game {
   onRemount() { /* nothing extra */ }
   onFinish(b) {
     if (b.isCop) return;
-    this.finishOrder.push(b); b.finishPos = this.finishOrder.length;
+    this.finishOrder.push(b); b.finishPos = this.finishOrder.length; b.finishT = this.raceClock;
     if (b.isPlayer) this.endRace('finish');
   }
 
@@ -316,9 +320,38 @@ class Game {
     this.save.cash = Math.max(0, this.save.cash + total); this.store();
     rows.push(['Race total', (total < 0 ? '−$' : '$') + money(Math.abs(total)), true]);
     rows.push(['Wallet', '$' + money(this.save.cash)]);
+    // race classification: finishers by time, then everyone still on the road by distance
+    const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60 < 10 ? '0' : '') + (t % 60).toFixed(2)}`;
+    const order = [this.player, ...this.rivals].sort((a, b) => (a.finished ? a.finishPos : 99) - (b.finished ? b.finishPos : 99) || b.s - a.s);
+    const lead = order[0].finished ? order[0].finishT : 0;
+    const cls = order.map((b, i) => ({ pos: i + 1, name: b.name.toUpperCase(), me: b.isPlayer, time: !b.finished ? (kind !== 'finish' && b.isPlayer ? 'DNF' : '—') : i === 0 ? fmt(b.finishT) : '+' + (b.finishT - lead).toFixed(2) }));
+    const shown = cls.filter((c) => c.pos <= 5 || c.me);
+    const sec = this.splits.length ? this.splits.map((t, i) => `S${i + 1} ${t.toFixed(2)}`).join('  ·  ') : '';
     this.hud.show('touch', false);
-    this.hud.results({ title, sub, rows, good, next: kind === 'finish' && pos <= 3 && this.sel.track < TRACKS.length - 1 });
+    this.hud.results({ title, sub, rows, good, cls: shown, sec, next: kind === 'finish' && pos <= 3 && this.sel.track < TRACKS.length - 1 });
     this.audio.idle(); this.audio.setMusic(0.45);
+  }
+
+  // Three timed sectors per route, compared against the best you have set.
+  sectors() {
+    const p = this.player, fin = this.track.finish, k = this.sector;
+    if (k > 2 || p.s < fin * (k + 1) / 3) return;
+    const t = this.raceT - this.sectorT0; this.sectorT0 = this.raceT; this.sector++; this.splits.push(t);
+    const all = this.save.sectors || (this.save.sectors = {}), best = all[this.def.id] || (all[this.def.id] = []);
+    const prev = best[k];
+    if (!prev || t < prev) best[k] = +t.toFixed(3);
+    if (k < 2) {
+      const d = prev ? t - prev : 0;
+      this.hud.message(`S${k + 1}  ${t.toFixed(2)}` + (prev ? `  ${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}` : ''), !prev || d < 0 ? 'good' : 'info');
+    }
+  }
+
+  // Who is directly ahead and behind, and by how many seconds.
+  intervals() {
+    const p = this.player, list = [p, ...this.rivals].sort((a, b) => (a.finished || b.finished) ? (a.finished ? a.finishPos : 99) - (b.finished ? b.finishPos : 99) : b.s - a.s);
+    const i = list.indexOf(p), v = Math.max(p.v, 28);
+    const row = (b, pos) => (b ? { pos, name: b.name.toUpperCase(), gap: b.finished || p.finished ? null : (b.s - p.s) / v } : null);
+    return { ahead: row(list[i - 1], i), me: i + 1, behind: row(list[i + 1], i + 2) };
   }
 
   collide(dt) {
@@ -397,7 +430,7 @@ class Game {
       const pos = b.model.root.position, rx = pos.x - TT.tx * 0.8, rz = pos.z - TT.tz * 0.8, n = b.v * dt;
       if (Math.abs(b.x) > RH + 0.3 && !def.city) { if (Math.random() < n * 0.5) fx.dustPuff(rx, pos.y, rz, TT.tx * b.v, TT.tz * b.v); }
       else if (def.wet && Math.random() < n * 0.42) fx.spray(rx, pos.y, rz, TT.tx * b.v, TT.tz * b.v);
-      if (b.isPlayer && b.braking && b.v > 22 && Math.random() < 0.4) fx.smoke(rx, pos.y, rz, TT.tx * b.v, TT.tz * b.v, 0.8, 0.2);
+      if (b.isPlayer && ((b.braking && b.v > 22) || b.sliding) && Math.random() < 0.4) fx.smoke(rx, pos.y, rz, TT.tx * b.v, TT.tz * b.v, 0.8, 0.2);
       if (b.nitroOn) fx.flame(pos.x + TT.rx * 0.2 - TT.tx * 1.1, pos.y + 0.62, pos.z + TT.rz * 0.2 - TT.tz * 1.1, TT.tx * (b.v - 9), 0.3, TT.tz * (b.v - 9));
     }
     if (def.wet) for (const c of this.traffic.cars) {
@@ -417,13 +450,15 @@ class Game {
     }
     if (this.paused) return;
     if (this.phase === 'countdown') {
+      // five red lights come on one by one, then all go out
       this.cd -= dt;
-      const n = Math.ceil(this.cd - 0.6);
-      if (n >= 1 && n <= 3 && n !== this.cdShown) { this.cdShown = n; hud.countdown(String(n)); this.audio.beep(false); }
-      if (this.cd <= 0.6) { hud.countdown('GO!'); this.audio.beep(true); this.phase = 'race'; }
+      const n = clamp(Math.floor((4.2 - this.cd) / 0.6), 0, 5);
+      if (n !== this.cdShown) { this.cdShown = n; this.world.setStartLights(n); hud.lights(n); if (n > 0) this.audio.beep(false); }
+      if (this.cd <= 0) { this.world.setStartLights(0); hud.lights(-1); hud.countdown('GO!'); this.audio.beep(true); this.phase = 'race'; }
     }
     if (this.phase === 'race' || this.phase === 'ending') {
-      if (this.phase === 'race') this.raceT += dt;
+      this.raceClock += dt;
+      if (this.phase === 'race') { this.raceT += dt; this.sectors(); }
       for (const b of this.bikers) b.update(dt, this.phase === 'race' ? this.input : null);
       this.collide(dt); this.police(dt); this.emit(dt);
       if (this.phase === 'race' && p.dmg >= 100) { if (p.state === 'ride') p.crash('wreck', 0); this.endRace('wrecked'); }
@@ -432,7 +467,7 @@ class Game {
     // hide anyone who would otherwise clip through the camera
     const cp = this.camera.position;
     for (const b of this.bikers) {
-      const clip = b !== p && this.phase !== 'menu' && b.model.root.position.distanceToSquared(cp) < 7.5;
+      const clip = b !== p && this.phase !== 'menu' && b.model.root.position.distanceToSquared(cp) < 12;
       b.sync(dt, this.time, !b.out && !clip && Math.abs(b.s - p.s) < this.q.view);
     }
   }
@@ -527,7 +562,7 @@ class Game {
     return {
       pos: this.rank(), progress: clamp(p.s / fin, 0, 1), dots, dist: Math.min(p.s, fin), total: (fin / 1000).toFixed(1), time: this.raceT, cash: this.raceCash,
       hp: p.health / p.maxHealth, dmg: 1 - p.dmg / 100, weapon: p.weapon ? p.weapon.toUpperCase() : 'FISTS', target, speed: p.v * 3.6, rpm, gear: gear + 1, nitro: p.nitro,
-      cop: this.copDist >= 0 && this.copDist < 260,
+      cop: this.copDist >= 0 && this.copDist < 260, draft: p.draft > 0.3 && p.state === 'ride',
     };
   }
 
@@ -546,12 +581,15 @@ class Game {
     const p = this.player;
     this.atmo.update(this.camera, dt, this.time, _f.set(p.model.root.position.x, p.model.root.position.y, p.model.root.position.z));
     this.world.update(p.s, this.camera, dt, this.q.view);
+    if (this.grass) { this.camera.getWorldDirection(_r); this.grass.update(this.camera, _r.x, _r.z); }
     this.fx.update(dt);
     if (this.phase === 'race' || this.phase === 'countdown' || this.phase === 'ending') {
       const h = this.hudState(); this.hud.update(h);
+      this.towerT -= rdt; if (this.towerT <= 0) { this.towerT = 0.2; this.hud.tower(this.intervals()); }
       if (!this.paused && this.phase !== 'ending') {
-        const sk = p.state === 'ride' && p.braking && p.v > 12 ? 1 : (p.state === 'ride' && Math.abs(p.x) > RH + 0.3 ? clamp(p.v / 30, 0, 0.5) : 0);
-        this.audio.drive(this.rpm, p.state === 'ride' ? (this.input.throttle > 0 ? 1 : 0.15) : 0, clamp(p.v / 80, 0, 1), sk, p.scrape, this.copDist, !!this.def.rain, rdt);
+        const sk = p.state === 'ride' && ((p.braking && p.v > 12) || p.sliding) ? 1 : (p.state === 'ride' && Math.abs(p.x) > RH + 0.3 ? clamp(p.v / 30, 0, 0.5) : 0);
+        const ps = p.state === 'ride' ? p.s : p.rs;
+        this.audio.drive(this.rpm, p.state === 'ride' ? (this.input.throttle > 0 ? 1 : 0.15) : 0, clamp(p.v / 80, 0, 1), sk, p.scrape, this.copDist, !!this.def.rain, rdt, this.world.inZone(ps) ? 1 : 0);
       } else this.audio._music(rdt);
     } else if (this.audio.ctx) this.audio._music(rdt);
   }

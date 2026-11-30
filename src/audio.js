@@ -31,7 +31,7 @@ export class AudioSys {
       for (let i = 0; i < 256; i++) { const x = i / 128 - 1; curve[i] = Math.tanh(x * 2.6); }
       shaper.curve = curve; lp.connect(shaper); shaper.connect(eg); eg.connect(this.master);
       this.wind = loop('bandpass', 500, 0.6); this.skid = loop('bandpass', 1800, 2.5); this.scrape = loop('highpass', 2600, 1);
-      this.rainN = loop('highpass', 3200, 0.4);
+      this.rainN = loop('highpass', 3200, 0.4); this.crowd = loop('bandpass', 1050, 0.45);
       // siren
       this.sirenO = c.createOscillator(); this.sirenO.type = 'square'; this.sirenG = c.createGain(); this.sirenG.gain.value = 0;
       const sf = c.createBiquadFilter(); sf.type = 'bandpass'; sf.frequency.value = 1100; sf.Q.value = 0.8;
@@ -43,7 +43,7 @@ export class AudioSys {
   setMuted(m) { this.muted = m; if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.8, this.ctx.currentTime, 0.05); }
 
   // Called every frame while racing.
-  drive(rpm, throttle, speedFrac, skid, scrape, sirenDist, raining, dt) {
+  drive(rpm, throttle, speedFrac, skid, scrape, sirenDist, raining, dt, crowd = 0) {
     const c = this.ctx; if (!c) return;
     const t = c.currentTime, f = 42 + rpm * 150;
     this.e1.frequency.setTargetAtTime(f, t, 0.03); this.e2.frequency.setTargetAtTime(f * 1.503, t, 0.03); this.e3.frequency.setTargetAtTime(f * 0.5, t, 0.03);
@@ -52,6 +52,9 @@ export class AudioSys {
     this.wind.f.frequency.setTargetAtTime(350 + speedFrac * 1300, t, 0.1); this.wind.g.gain.setTargetAtTime(speedFrac * speedFrac * 0.5, t, 0.1);
     this.skid.g.gain.setTargetAtTime(skid * 0.25, t, 0.04); this.scrape.g.gain.setTargetAtTime(scrape * 0.3, t, 0.03);
     this.rainN.g.gain.setTargetAtTime(raining ? 0.07 + speedFrac * 0.05 : 0, t, 0.3);
+    // spectators: a roar that swells and ebbs as you pass the fences
+    this.crowd.g.gain.setTargetAtTime(crowd * (0.13 + 0.05 * Math.sin(t * 2.3) + 0.03 * Math.sin(t * 7.1)), t, 0.25);
+    this.crowd.f.frequency.setTargetAtTime(950 + 250 * Math.sin(t * 0.9), t, 0.3);
     const sv = sirenDist < 0 ? 0 : clamp(1 - sirenDist / 160, 0, 1);
     this.sirenG.gain.setTargetAtTime(sv * sv * 0.12, t, 0.1);
     this.sirenO.frequency.setTargetAtTime(660 + 300 * (Math.sin(t * 5.2) > 0 ? 1 : 0.25), t, 0.06);
@@ -60,7 +63,7 @@ export class AudioSys {
 
   idle() {
     const c = this.ctx; if (!c) return; const t = c.currentTime;
-    for (const g of [this.engGain, this.wind.g, this.skid.g, this.scrape.g, this.sirenG, this.rainN.g]) g.gain.setTargetAtTime(0, t, 0.15);
+    for (const g of [this.engGain, this.wind.g, this.skid.g, this.scrape.g, this.sirenG, this.rainN.g, this.crowd.g]) g.gain.setTargetAtTime(0, t, 0.15);
   }
 
   setMusic(level) { if (this.ctx) this.musicG.gain.setTargetAtTime(this.musicOn ? level : 0, this.ctx.currentTime, 0.4); }

@@ -4,6 +4,21 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import * as TX from './textures.js';
 import { mulberry32, damp } from './util.js';
 
+// Height-aware fog: mist pools below eye level and thins out above it, so
+// tree tops and ridge lines stand clear of the haze. Applies to all built-in materials.
+THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying float vFogDepth; varying float vFogH;\n#endif';
+THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\n vFogDepth = - mvPosition.z; vFogH = (modelMatrix * vec4(transformed, 1.0)).y - cameraPosition.y;\n#endif';
+THREE.ShaderChunk.fog_pars_fragment = '#ifdef USE_FOG\n uniform vec3 fogColor; varying float vFogDepth; varying float vFogH;\n #ifdef FOG_EXP2\n uniform float fogDensity;\n #else\n uniform float fogNear; uniform float fogFar;\n #endif\n#endif';
+THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
+  #ifdef FOG_EXP2
+    float fogFactor = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+  #else
+    float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
+  #endif
+  fogFactor = 1.0 - pow(1.0 - fogFactor, clamp(exp(-vFogH * 0.03), 0.3, 2.6));
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
+#endif`;
+
 const CLOUD_VS = `
 varying vec3 vDir;
 void main(){

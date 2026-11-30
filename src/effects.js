@@ -131,15 +131,37 @@ const FinalShader = {
   uniforms: {
     tDiffuse: { value: null }, uBlur: { value: 0 }, uAspect: { value: 1 }, uTime: { value: 0 }, uVignette: { value: 0.9 },
     uCA: { value: 0.0008 }, uGrain: { value: 0.035 }, uHit: { value: 0 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uSat: { value: 1 },
-    uSun: { value: new THREE.Vector3(0.5, 0.5, 0) }, uSunCol: { value: new THREE.Vector3(1, 0.8, 0.6) }, uCenter: { value: new THREE.Vector2(0.5, 0.52) }, uFade: { value: 1 },
+    uSun: { value: new THREE.Vector3(0.5, 0.5, 0) }, uSunCol: { value: new THREE.Vector3(1, 0.8, 0.6) }, uCenter: { value: new THREE.Vector2(0.5, 0.52) }, uFade: { value: 1 }, uLens: { value: 0 },
   },
-  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  vertexShader: `varying vec2 vUv0; void main(){ vUv0 = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uBlur, uAspect, uTime, uVignette, uCA, uGrain, uHit, uSat, uFade;
+    uniform sampler2D tDiffuse; uniform float uBlur, uAspect, uTime, uVignette, uCA, uGrain, uHit, uSat, uFade, uLens;
     uniform vec3 uTint, uSun, uSunCol; uniform vec2 uCenter;
-    varying vec2 vUv;
+    varying vec2 vUv0;
     float hash(vec2 p){ p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
+    // Raindrops on the lens: each cell of two grids may hold a drop that swells, slides and refracts the scene.
+    vec2 lensRain(vec2 uv, out float hl) {
+      vec2 off = vec2(0.0); hl = 0.0;
+      for (int k = 0; k < 2; k++) {
+        float sc = k == 0 ? 6.0 : 11.0;
+        vec2 g = uv * vec2(sc * uAspect, sc) + float(k) * 3.7, id = floor(g), f = fract(g) - 0.5;
+        float h1 = hash(id + float(k) * 17.0), h2 = hash(id * 1.7 + 3.1);
+        float life = fract(uTime * (0.07 + h1 * 0.1) + h2);
+        float r = (0.07 + 0.12 * h1) * smoothstep(0.0, 0.06, life) * (1.0 - smoothstep(0.7, 1.0, life)) * step(0.7, h2);
+        vec2 c = vec2(h1 - 0.5, h2 - 0.5) * 0.5 - vec2(0.0, life * life * 0.3 * h1);
+        vec2 d = f - c; float dist = length(d);
+        if (dist < r) {
+          float e = 1.0 - dist / r;
+          off -= d * e * 0.5 / sc;
+          hl += smoothstep(r * 0.45, r * 0.1, length(d - vec2(-0.3, 0.32) * r)) * 0.35;
+        }
+      }
+      return off;
+    }
     void main(){
+      float lensHl = 0.0;
+      vec2 vUv = vUv0;
+      if (uLens > 0.0) vUv += lensRain(vUv0, lensHl) * uLens;
       vec2 dir = vUv - uCenter;
       float dist = length(dir * vec2(uAspect, 1.0));
       vec3 col = vec3(0.0);
@@ -168,6 +190,7 @@ const FinalShader = {
         float g = exp(-r2 * 5.0) * 0.5 + exp(-r2 * 60.0) * 0.9 + exp(-abs(sd.y) * 46.0 - abs(sd.x) * 2.2) * 0.45;
         col += uSunCol * g * vis;
       }
+      col += lensHl * uLens * (dot(col, vec3(0.3333)) * 0.5 + 0.03);
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = mix(vec3(l), col, uSat) * uTint;
       col *= mix(1.0, smoothstep(1.3, 0.3, dist), uVignette);
@@ -201,7 +224,7 @@ export class PostFX {
     this.bloom.strength = def.bloom[0]; this.bloom.radius = def.bloom[1]; this.bloom.threshold = def.bloom[2];
     this.u.uTint.value.set(...def.grade.tint); this.u.uSat.value = def.grade.sat;
     const c = new THREE.Color(def.sun.color); this.u.uSunCol.value.set(c.r, c.g, c.b).multiplyScalar(def.glare);
-    this.glare = def.glare;
+    this.glare = def.glare; this.u.uLens.value = def.rain ? 1 : 0;
   }
   setSize(w, h, pr) {
     if (!this.enabled) return;

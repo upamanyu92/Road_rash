@@ -15,6 +15,7 @@ page.on('pageerror', (e) => errs.push('PAGEERROR: ' + (e.stack || e.message).sli
 await page.addInitScript((t) => { try { localStorage.setItem('redline-riot-v1', JSON.stringify({ cash: 0, bikes: [true, true, true], bike: 0, track: t, best: {}, quality: 'auto', muted: true, music: false })); } catch (e) {} }, +track);
 await page.goto('file://' + process.cwd() + '/index.html?q=' + q);
 await page.waitForFunction(() => window.__rr && window.__rr.phase === 'menu', null, { timeout: 120000 });
+if (process.env.SECS) await page.evaluate((v) => { window.__secs = v; }, +process.env.SECS);
 const body = readFileSync(file, 'utf8');
 const res = await page.evaluate(`(async () => { const g = window.__rr; ${body} })()`);
 if (shot) { await page.waitForTimeout(700); await page.screenshot({ path: shot }); }
