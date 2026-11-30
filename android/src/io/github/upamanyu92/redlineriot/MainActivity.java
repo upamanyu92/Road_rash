@@ -94,7 +94,7 @@ public class MainActivity extends Activity {
         s.setBuiltInZoomControls(false);
         s.setDisplayZoomControls(false);
         s.setTextZoom(100);                           // ignore the system font-size setting
-        s.setUserAgentString(s.getUserAgentString() + " RedlineRiotApp/1.2");
+        s.setUserAgentString(s.getUserAgentString() + " RedlineRiotApp/1.3");
 
         web.setWebViewClient(new WebViewClient());
         web.setWebChromeClient(new WebChromeClient());

@@ -3,10 +3,10 @@
      The only permissions are the Bluetooth ones multiplayer needs; there is no internet access. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.upamanyu92.redlineriot"
-    android:versionCode="3"
-    android:versionName="1.2">
+    android:versionCode="4"
+    android:versionName="1.3">
 
-    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36" />
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />

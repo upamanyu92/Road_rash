@@ -11,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-API=34
+API="${API:-36}"
 BUILD_TOOLS="${BUILD_TOOLS:-${ANDROID_HOME:+$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -1)}}"
 ANDROID_JAR="${ANDROID_JAR:-${ANDROID_HOME:-}/platforms/android-$API/android.jar}"
 AAPT2="${AAPT2:-$BUILD_TOOLS/aapt2}"
