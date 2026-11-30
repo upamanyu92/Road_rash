@@ -96,6 +96,9 @@ export class AudioSys {
   nitro() { this._noise('bandpass', 300, 3200, 0.7, 0.35, 2); this._tone('sawtooth', 110, 420, 0.6, 0.12); }
   beep(hi) { this._tone('square', hi ? 1040 : 520, hi ? 1040 : 520, hi ? 0.5 : 0.18, 0.16); }
   click() { this._tone('square', 1500, 900, 0.04, 0.08); }
+  deny() { this._tone('square', 220, 160, 0.12, 0.1); }
+  // steel on leather: a bright ring over a short hiss
+  slash() { this._noise('highpass', 5200, 2600, 0.12, 0.34); this._tone('triangle', 2900, 1500, 0.2, 0.16); this._tone('sine', 150, 60, 0.12, 0.5); }
   cash() { [660, 880, 1320].forEach((f, i) => this._tone('triangle', f, f, 0.12, 0.2, null, i * 0.07)); }
   fanfare(win) { (win ? [392, 523, 659, 784, 1046] : [392, 349, 311, 262]).forEach((f, i) => this._tone('sawtooth', f, f, 0.3, 0.14, null, i * 0.15)); }
   thunder() { this._noise('lowpass', 900, 60, 2.6, 0.9, 0.7, null, 0.25); this._noise('lowpass', 2400, 200, 0.5, 0.5, 0.7, null, 0.2); }
