@@ -53,7 +53,11 @@ class Game {
     this.dynScale = 1; this.ftAvg = 1 / 60; this.dynT = 0; this.bikers = [];
     this._applyQuality();
     addEventListener('resize', () => this.resize());
-    document.addEventListener('visibilitychange', () => { if (document.hidden && (this.phase === 'race' || this.phase === 'countdown') && !this.paused) this.togglePause(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && (this.phase === 'race' || this.phase === 'countdown') && !this.paused) this.togglePause();
+      const ctx = this.audio.ctx;      // stop the synthesiser while the page is in the background
+      if (ctx) { if (document.hidden) ctx.suspend().catch(() => {}); else ctx.resume().catch(() => {}); }
+    });
     this.canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
     this.load(this.sel.track, () => this.toMenu());
     this.last = performance.now() / 1000;
