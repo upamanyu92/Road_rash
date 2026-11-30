@@ -63,15 +63,15 @@ export const BIKES = [
 ];
 
 export const RIVALS = [
-  { name: 'Razor', color: '#f2c200', helmet: '#18181a', skill: 1.0, aggr: 0.75, weapon: 'chain' },
-  { name: 'Duchess', color: '#b3122a', helmet: '#f1f1f1', skill: 0.985, aggr: 0.55, weapon: null },
-  { name: 'Mack', color: '#2f7d32', helmet: '#d06a00', skill: 0.97, aggr: 0.9, weapon: 'club' },
-  { name: 'Voltage', color: '#7b2ff7', helmet: '#e8e8ee', skill: 0.955, aggr: 0.4, weapon: null },
-  { name: 'Sable', color: '#1a1a1e', helmet: '#c21f1f', skill: 0.94, aggr: 0.65, weapon: 'club' },
-  { name: 'Grinder', color: '#d8d8dc', helmet: '#1e63d0', skill: 0.925, aggr: 0.85, weapon: null },
-  { name: 'Ivy', color: '#00a3a3', helmet: '#f6d000', skill: 0.91, aggr: 0.35, weapon: null },
-  { name: 'Bones', color: '#e25c14', helmet: '#f4f4f4', skill: 0.895, aggr: 0.7, weapon: 'chain' },
-  { name: 'Tank', color: '#5a4630', helmet: '#2a2a2a', skill: 0.88, aggr: 0.95, weapon: null },
+  { name: 'Razor', number: 12, color: '#f2c200', helmet: '#18181a', skill: 1.0, aggr: 0.75, weapon: 'chain' },
+  { name: 'Duchess', number: 23, color: '#b3122a', helmet: '#f1f1f1', skill: 0.985, aggr: 0.55, weapon: null },
+  { name: 'Mack', number: 34, color: '#2f7d32', helmet: '#d06a00', skill: 0.97, aggr: 0.9, weapon: 'club' },
+  { name: 'Voltage', number: 45, color: '#7b2ff7', helmet: '#e8e8ee', skill: 0.955, aggr: 0.4, weapon: null },
+  { name: 'Sable', number: 56, color: '#1a1a1e', helmet: '#c21f1f', skill: 0.94, aggr: 0.65, weapon: 'club' },
+  { name: 'Grinder', number: 67, color: '#d8d8dc', helmet: '#1e63d0', skill: 0.925, aggr: 0.85, weapon: null },
+  { name: 'Ivy', number: 78, color: '#00a3a3', helmet: '#f6d000', skill: 0.91, aggr: 0.35, weapon: null },
+  { name: 'Bones', number: 89, color: '#e25c14', helmet: '#f4f4f4', skill: 0.895, aggr: 0.7, weapon: 'chain' },
+  { name: 'Tank', number: 91, color: '#5a4630', helmet: '#2a2a2a', skill: 0.88, aggr: 0.95, weapon: null },
 ];
 
 export const PRIZES = [3000, 2000, 1300, 800, 600, 450, 300, 200, 100, 50];

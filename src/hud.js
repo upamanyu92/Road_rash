@@ -12,6 +12,7 @@ export class Hud {
     this.el = {};
     for (const id of ['hud', 'touch', 'menu', 'results', 'pause', 'loading', 'posN', 'posS', 'posT', 'progFill', 'progDots', 'progMe', 'distL', 'timeL', 'cashL',
       'hpFill', 'dmgFill', 'wpL', 'target', 'tName', 'tFill', 'rpmArc', 'spdN', 'gearL', 'nitroFill', 'cop', 'msg', 'count', 'wallet', 'trackList', 'bikeList',
+      'lights', 'tower', 'draft', 'resClass', 'resSec',
       'optQ', 'optS', 'optM', 'optA', 'optF', 'btnStart', 'help', 'resTitle', 'resSub', 'resRows', 'resRetry', 'resMenu', 'resNext', 'pauseSub', 'loadT']) this.el[id] = $(id);
     const inp = game.input, click = (id, fn) => $(id).addEventListener('click', (e) => { e.preventDefault(); game.audio.init(); game.audio.click(); fn(); });
     inp.bindButton($('tLeft'), 'left'); inp.bindButton($('tRight'), 'right'); inp.bindButton($('tBrake'), 'brake'); inp.bindButton($('tNitro'), 'nitro');
@@ -69,6 +70,20 @@ export class Hud {
   message(text, kind = 'info') {
     const m = this.el.msg; m.textContent = text; m.className = kind; void m.offsetWidth; m.classList.add('go');
   }
+  // Start-light strip: n lights lit, or -1 to hide it.
+  lights(n) {
+    const el = this.el.lights; el.classList.toggle('hide', n < 0);
+    for (let i = 0; i < el.children.length; i++) el.children[i].classList.toggle('on', i < n);
+  }
+
+  // Broadcast-style interval panel: rider ahead, you, rider behind.
+  tower(t) {
+    const gap = (g) => (g === null ? '' : (g >= 0 ? '−' : '+') + Math.min(99.9, Math.abs(g)).toFixed(1));
+    const row = (r, cls) => (r ? `<div class="${cls}"><b>${r.pos}</b><span>${r.name}</span><i>${gap(r.gap)}</i></div>` : '');
+    const html = row(t.ahead, '') + `<div class="me"><b>${t.me}</b><span>YOU</span><i></i></div>` + row(t.behind, '');
+    this.set('tower', html, (v) => { this.el.tower.innerHTML = v; });
+  }
+
   countdown(text) { const c = this.el.count; c.textContent = text; c.className = ''; void c.offsetWidth; c.classList.add('go'); }
 
   raceStart(total, nDots) {
@@ -100,6 +115,7 @@ export class Hud {
     this.set('gear', h.gear, (v) => { e.gearL.textContent = v; });
     this.set('nitro', Math.round(h.nitro * 60), (v) => { e.nitroFill.style.transform = `scaleX(${v / 60})`; });
     this.set('cop', h.cop, (v) => { e.cop.classList.toggle('hide', !v); });
+    this.set('draft', h.draft, (v) => { e.draft.classList.toggle('hide', !v); });
   }
 
   results(r) {
@@ -107,6 +123,8 @@ export class Hud {
     e.resTitle.textContent = r.title; e.resTitle.style.color = r.good ? 'var(--acc2)' : 'var(--bad)';
     e.resSub.textContent = r.sub;
     e.resRows.innerHTML = r.rows.map(([k, v, tot]) => `<tr${tot ? ' class="tot"' : ''}><td>${k}</td><td>${v}</td></tr>`).join('');
+    e.resClass.innerHTML = (r.cls || []).map((c) => `<tr${c.me ? ' class="me"' : ''}><td>${c.pos}</td><td>${c.name}</td><td>${c.time}</td></tr>`).join('');
+    e.resSec.textContent = r.sec || '';
     e.resNext.classList.toggle('hide', !r.next);
     this.show('results', true);
   }

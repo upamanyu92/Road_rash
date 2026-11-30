@@ -104,6 +104,16 @@ function bikeGeo() {
   chrome.push(C(limb(V(-0.2, 0.572, -0.815), V(-0.2, 0.585, -0.84), 0.065, 0.065, 14), 0.42, 0.48, 0.72));
   dark.push(C(limb(V(-0.2, 0.585, -0.84), V(-0.2, 0.59, -0.851), 0.05, 0.045, 12), 0.01));
 
+  // rear shock, engine covers, rear-set plates, levers, clocks, indicators
+  dark.push(C(box(0.17, 0.075, 0.05, 0, 1.035, 0.6, -0.5, 0, 0), 0.02));
+  for (const s of [1, -1]) {
+    chrome.push(C(disc(0.085, 0.02, s * 0.15, 0.42, 0.02, 14), ...ALU), C(disc(0.06, 0.02, s * 0.15, 0.5, -0.14, 12), ...ALU));
+    chrome.push(C(box(0.012, 0.17, 0.11, s * 0.19, 0.47, -0.27), ...ALU));
+    chrome.push(C(limb(V(s * 0.2, 0.965, 0.47), V(s * 0.345, 0.95, 0.455), 0.006, 0.006, 5), 0.8));
+    dark.push(C(box(0.05, 0.022, 0.03, s * 0.1, 0.915, -1.04), 0.95, 0.42, 0.04));
+    dark.push(C(box(0.022, 0.05, 0.2, s * 0.125, 0.5, -0.02), 0.05));
+  }
+  dark.push(C(box(0.1, 0.012, 0.3, -0.2, 0.52, -0.6, 0.44, 0, 0), 0.03));
   glass.push(profile([[0.9, 0.975], [0.74, 1.13], [0.58, 1.235], [0.5, 1.225], [0.56, 1.1], [0.62, 1.03]], 0.3, 0.012, { spline: true, taper: (z, y) => lerp(1, 0.55, smoothstep(1.0, 1.235, y)) }));
   for (const s of [1, -1]) { const h = new THREE.SphereGeometry(0.058, 10, 8); h.scale(1.25, 0.62, 0.5); h.translate(s * 0.075, 0.8, 0.965); head.push(h); }
   tail.push(box(0.12, 0.035, 0.03, 0, 0.985, -1.115));
@@ -157,13 +167,15 @@ function riderParts(pose) {
   const torso = new THREE.CylinderGeometry(0.218, 0.172, 1, 14, 1); torso.scale(1, 1, 0.76);
   jacket.push(span(torso, J.hip, J.chest));
   jacket.push(ball(J.chest, 0.228, 1, 0.66, 0.8));
-  { const a = J.hip.clone().lerp(J.chest, 0.4).addScaledVector(back, 0.1), b = J.chest.clone().addScaledVector(back, 0.13);
-    jacket.push(C(limb(a, b, 0.06, 0.092, 10), BLK), C(ball(b, 0.092), BLK)); }
+  { const a = J.hip.clone().lerp(J.chest, 0.74).addScaledVector(back, 0.11), b = J.chest.clone().addScaledVector(back, 0.135);
+    jacket.push(C(limb(a, b, 0.055, 0.09, 10), BLK), C(ball(b, 0.09, 1, 1, 1.1), BLK)); }
   dark.push(C(limb(J.chest.clone().lerp(J.neck, 0.2), J.neck, 0.07, 0.062, 8), 0.03));
   dark.push(C(ball(J.hip, 0.185, 1, 0.82, 0.88), LEG));
   for (const sg of [1, -1]) {
     const sh = J['sh' + sg], el = J['el' + sg], ha = J['ha' + sg], hp = J['hp' + sg], kn = J['kn' + sg], an = J['an' + sg], to = J['to' + sg];
     jacket.push(C(ball(sh, 0.09), BLK), limb(sh, el, 0.076, 0.066), C(ball(el, 0.068), BLK), limb(el, ha, 0.064, 0.052));
+    jacket.push(C(ball(el.clone().add(V(sg * 0.045, -0.02, 0)), 0.04, 0.6, 1, 1), 0.5));
+    dark.push(C(ball(kn.clone().add(V(sg * 0.06, 0, 0.02)), 0.055, 0.5, 1.1, 1.1), 0.6), C(box(0.07, 0.03, 0.2, an.x, an.y - 0.055, (an.z + to.z) / 2 + 0.01), 0.015));
     dark.push(C(ball(ha, 0.064, 1, 0.9, 1.15), 0.03), C(limb(hp, kn, 0.1, 0.084), LEG), C(ball(kn, 0.086), 0.22), C(limb(kn, an, 0.078, 0.062), LEG),
       C(ball(an, 0.066), 0.02), C(limb(an, to, 0.066, 0.058), 0.02), C(ball(to, 0.06, 1, 0.85, 1.1), 0.02));
   }
@@ -179,12 +191,19 @@ function riderGeo() {
   base.jacket.morphAttributes.position = poses.map((p) => p.jacket.attributes.position);
   base.dark.morphAttributes.position = poses.map((p) => p.dark.attributes.position);
   // full-face helmet: shell takes the material colour, visor and trim are dark vertex colours
-  const shell = new THREE.SphereGeometry(0.142, 26, 18); shell.scale(1, 1.03, 1.2);
+  const shell = new THREE.SphereGeometry(0.142, 48, 20); shell.scale(1, 1.03, 1.2);
   const visor = new THREE.SphereGeometry(0.1445, 18, 6, Math.PI / 2 - 1.12, 2.24, 1.12, 0.62); visor.scale(1, 1.03, 1.2);
   const chin = new THREE.SphereGeometry(0.1, 12, 8); chin.scale(1.08, 0.5, 0.8); chin.translate(0, -0.078, 0.07);
   const vent = box(0.05, 0.012, 0.09, 0, 0.142, 0.03);
   const fin2 = profile([[-0.05, 0.1], [-0.19, 0.035], [-0.185, 0.0], [-0.04, 0.06]], 0.1, 0.008);
   const helmet = merge([shell, C(visor, 0.012, 0.014, 0.02), chin, C(vent, 0.03), fin2]);
+  { // contrast stripe over the crown
+    const hp = helmet.attributes.position, hc = helmet.attributes.color;
+    for (let i = 0; i < hp.count; i += 3) {
+      const cx = (hp.getX(i) + hp.getX(i + 1) + hp.getX(i + 2)) / 3, cy = (hp.getY(i) + hp.getY(i + 1) + hp.getY(i + 2)) / 3;
+      if (hc.getX(i) > 0.9 && Math.abs(cx) < 0.034 && cy > -0.03) for (let k = 0; k < 3; k++) hc.setXYZ(i + k, 0.07, 0.07, 0.08);
+    }
+  }
   const club = new THREE.CylinderGeometry(0.038, 0.022, 0.8, 10); club.translate(0, 0.37, 0);
   const chainParts = [];
   for (let k = 0; k < 9; k++) { const l = new THREE.TorusGeometry(0.03, 0.009, 5, 8); l.rotateY(k % 2 ? Math.PI / 2 : 0); l.rotateX(Math.PI / 2); l.translate(0, 0.06 + k * 0.1, 0); chainParts.push(l); }
@@ -212,6 +231,12 @@ function shared() {
   SH.blob = new THREE.MeshBasicMaterial({ map: SH.blobTex, transparent: true, depthWrite: false, opacity: 0.75, color: 0x000000, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   SH.beam = new THREE.MeshBasicMaterial({ map: SH.glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, color: new THREE.Color(0.3, 0.27, 0.2), polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   SH.plane = new THREE.PlaneGeometry(1, 1); SH.plane.rotateX(-Math.PI / 2);
+  { // placement of the back patch: lying on the rider's back, reading left-to-right from behind
+    const J = riderJoints('ride'), spine = J.chest.clone().sub(J.hip).normalize(), back = V(0, spine.z, -spine.y);
+    SH.patchGeo = new THREE.PlaneGeometry(0.3, 0.3);
+    SH.patchPos = J.hip.clone().lerp(J.chest, 0.47).addScaledVector(back, 0.172);
+    SH.patchQuat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(-1, 0, 0), spine, back));
+  }
   return SH;
 }
 export function setNight(night) {
@@ -248,6 +273,12 @@ export function makeBiker(o, night) {
   helmet.position.copy(HEAD_RIDE); helmet.rotation.x = 0.22;
   body.add(jacket, dark, helmet);
   const weapon = new THREE.Mesh(R.club, S.wood); weapon.visible = false; weapon.castShadow = true; body.add(weapon);
+  // name and race number across the back of the leathers
+  const jc = new THREE.Color(o.jacket || o.color), lum = jc.r * 0.3 + jc.g * 0.6 + jc.b * 0.1;
+  const patchTex = TX.backPatch(o.isCop ? 'POLICE' : (o.name || ''), o.isCop ? '' : (o.number || ''), lum > 0.25 ? '#101114' : '#f4f4f4');
+  const patchMat = new THREE.MeshStandardMaterial({ map: patchTex, alphaTest: 0.4, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  mats.push(patchMat, patchTex);
+  const patch = new THREE.Mesh(S.patchGeo, patchMat); patch.position.copy(S.patchPos); patch.quaternion.copy(S.patchQuat); body.add(patch);
 
   const blob = new THREE.Mesh(S.plane, S.blob); blob.scale.set(1.15, 1, 2.9); blob.position.y = 0.03; blob.renderOrder = 1; root.add(blob);
   let beam = null;
@@ -261,7 +292,7 @@ export function makeBiker(o, night) {
     cop = { red: mk(0xff0000, 0.09), blue: mk(0x0030ff, -0.09), pool: g };
   }
   const casters = []; root.traverse((x) => { if (x.isMesh && x.castShadow) casters.push(x); });
-  return { root, tilt, rider, body, jacket, dark, helmet, weapon, rimF, rimR, tailMat, blob, beam, cop, mats, night, casters, shadowOn: true };
+  return { root, tilt, rider, body, jacket, dark, helmet, weapon, patch, rimF, rimR, tailMat, blob, beam, cop, mats, night, casters, shadowOn: true };
 }
 
 export function setWeaponMesh(model, kind) {
@@ -312,6 +343,12 @@ function carGeo(type) {
     paint.push(box(0.16, 0.1, 0.07, s * (hwB + 0.13), yb + 0.1, z0b - 0.12));
   }
   if (d.panel) paint.push(box(hwB * 2 + 0.03, yt - yb - 0.1, 2.3, 0, (yb + yt) / 2 - 0.02, -1.1));
+  if (!d.box) for (const s of [1, -1]) {
+    const y0s = d.low[0][1] + 0.16, zs = [z0b - 0.12, (z0t + z1t) / 2 + 0.1, Math.max(z1b + 0.1, z1t - 0.1)];
+    for (const z of zs) dark.push(C(box(0.012, yb - y0s - 0.06, 0.02, s * (d.wid / 2 + 0.001), (yb + y0s) / 2, z), 0.02));
+    for (const z of [zs[0] - 0.75, zs[1] - 0.8]) dark.push(C(box(0.014, 0.025, 0.13, s * (d.wid / 2 + 0.004), yb - 0.13, z), 0.6));
+    dark.push(C(box(0.012, 0.012, zs[0] - zs[2], s * (d.wid / 2 + 0.001), y0s + 0.05, (zs[0] + zs[2]) / 2), 0.02));
+  }
   if (d.bed) dark.push(C(box(d.wid - 0.22, 0.04, 1.9, 0, 1.09, -1.45), 0.03));
   const zF = d.low.reduce((a, p) => Math.max(a, p[0]), -9), zR = d.box ? -4.1 : d.low.reduce((a, p) => Math.min(a, p[0]), 9), y0 = d.low[0][1];
   if (d.box) {

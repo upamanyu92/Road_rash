@@ -16,6 +16,12 @@ GitHub Pages (Settings → Pages → deploy from the `main` branch root) with no
   kick people into traffic.
 - **Crashes**: hit a car or a tree and the rider is thrown, tumbles, and runs back to the bike.
 - **Three bikes** to buy with prize money; later routes need the faster ones.
+- **Race-day presentation**: a five-light start, painted grid, grandstand and fenced spectator
+  zones with sponsor boards, kerbs and straw bales on the bends, a live interval panel,
+  sector times against your best, and a classification sheet at the flag.
+- **Riding that asks something of you**: bends push the bike wide with the square of speed,
+  steering gets heavier the faster you go, the rider hangs off the inside, and tucking in
+  behind another bike gives a slipstream tow.
 - **Touch, keyboard and gamepad** controls. Phones get automatic throttle by default.
 
 Nothing is downloaded at run time. Geometry, textures, sky, weather, sound effects and the
@@ -41,7 +47,9 @@ Attacks pick their side automatically: whoever is closest beside you gets hit.
 Rendering uses [three.js](https://threejs.org) with physically based materials, a scattering
 sky that also lights the scene through an environment map, soft sun shadows, HDR bloom,
 speed-dependent radial motion blur, sun glare, film grain and colour grading. Weather and
-effects include rain streaks, wheel spray, dust, sparks, exhaust flame and lightning.
+effects include rain streaks, drops on the lens, wheel spray, dust, sparks, exhaust flame and
+lightning. A grass field is planted around the camera on the GPU, fog thickens in the hollows
+and thins above eye level, and trees near the road get real trunks.
 
 The **Graphics** button in the garage cycles Auto / Low / Medium / High / Ultra. Auto picks
 Medium on touch devices and High elsewhere, and the game lowers its render resolution on the
@@ -54,7 +62,8 @@ index.html                 built game (commit this; it is what players open)
 build.mjs                  bundles src/ into index.html with esbuild
 src/main.js                game loop, race rules, camera
 src/track.js               route generation, terrain, roadside scenery
-src/sky.js                 sky, sun, clouds, environment lighting, rain, lightning
+src/sky.js                 sky, sun, clouds, environment lighting, height fog, rain, lightning
+src/grass.js               camera-following grass field placed in the vertex shader
 src/models.js              bike, rider and traffic geometry
 src/bikers.js              player / rival / police simulation and animation
 src/traffic.js             civilian cars

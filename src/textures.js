@@ -97,8 +97,9 @@ export function wetRoughness() {
 
 // Asphalt with wear, cracks, tar patches and painted lane lines.
 // One tile spans the full paved width (11 m) by 24 m of road.
-export function asphalt(seed, wet) {
-  const W = 1024, H = 1024, c = mk(W, H), g = c.getContext('2d'), r = mulberry32(seed);
+export function asphalt(seed, wet, size = 1024) {
+  const W = 1024, H = 1024, c = mk(size, size), g = c.getContext('2d'), r = mulberry32(seed);
+  g.scale(size / 1024, size / 1024);
   g.fillStyle = wet ? '#232427' : '#4a4a4c';
   g.fillRect(0, 0, W, H);
   for (let i = 0; i < 90; i++) {
@@ -131,8 +132,18 @@ export function asphalt(seed, wet) {
     for (let k = 0; k < n; k++) { a += (r() - 0.5) * 0.9; x += Math.cos(a) * 8; y += Math.sin(a) * 8; if (y > H - 12) break; g.lineTo(x, y); }
     g.stroke();
   }
-  // aggregate speckle
-  const img = g.getImageData(0, 0, W, H), d = img.data;
+  // rubber laid down by braking tyres, and transverse paving seams
+  g.lineCap = 'round';
+  for (let i = 0; i < 9; i++) {
+    const lane = r() < 0.5 ? 0.25 : 0.75, x = (lane + (r() - 0.5) * 0.2) * W, y0 = r() * H * 0.6, len = 120 + r() * 300, bend = (r() - 0.5) * 50;
+    for (const off of [-9, 9]) {
+      g.strokeStyle = `rgba(8,8,9,${0.16 + r() * 0.16})`; g.lineWidth = 7 + r() * 4;
+      g.beginPath(); g.moveTo(x + off, y0); g.quadraticCurveTo(x + off + bend, y0 + len / 2, x + off + bend * 1.6, y0 + len); g.stroke();
+    }
+  }
+  for (const y of [H * 0.27, H * 0.77]) { g.strokeStyle = 'rgba(10,10,11,0.5)'; g.lineWidth = 2.2; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y + (r() - 0.5) * 6); g.stroke(); }
+  // aggregate speckle (per device pixel, so it stays crisp at any size)
+  const img = g.getImageData(0, 0, size, size), d = img.data;
   for (let p = 0; p < d.length; p += 4) {
     let n = (r() - 0.5) * 24; const q = r();
     if (q < 0.03) n += 18 + r() * 34; else if (q < 0.06) n -= 20;
@@ -365,8 +376,9 @@ export const VEG_CELLS = [];
 for (let i = 0; i < 4; i++) VEG_CELLS.push({ x: i * 256, y: 0, w: 256, h: 512 });
 for (let j = 0; j < 2; j++) for (let i = 0; i < 4; i++) VEG_CELLS.push({ x: i * 256, y: 512 + j * 256, w: 256, h: 256 });
 
-export function vegetationAtlas(biome, seed) {
-  const c = mk(1024, 1024), g = c.getContext('2d'), r = mulberry32(seed);
+export function vegetationAtlas(biome, seed, size = 1024) {
+  const c = mk(size, size), g = c.getContext('2d'), r = mulberry32(seed);
+  g.scale(size / 1024, size / 1024);          // painters work in 1024 space; larger canvases just get sharper
   const cell = (i, fn) => {
     const q = VEG_CELLS[i], m = 6;
     g.save(); g.beginPath(); g.rect(q.x + 2, q.y + 2, q.w - 4, q.h - 4); g.clip();
@@ -470,6 +482,13 @@ export function signAtlas() {
     g.moveTo(cx - d * 34, 22); g.lineTo(cx - d * 4, 22); g.lineTo(cx + d * 34, 64); g.lineTo(cx - d * 4, 106); g.lineTo(cx - d * 34, 106); g.lineTo(cx + d * 4, 64);
     g.closePath(); g.fill();
   }
+  // speed limit roundel and bend warning
+  g.fillStyle = '#f4f4f0'; g.beginPath(); g.arc(320, 64, 60, 0, 7); g.fill();
+  g.strokeStyle = '#c8141c'; g.lineWidth = 13; g.beginPath(); g.arc(320, 64, 52, 0, 7); g.stroke();
+  g.fillStyle = '#111'; g.font = '900 58px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('80', 320, 68);
+  g.fillStyle = '#f4f4f0'; g.beginPath(); g.moveTo(448, 6); g.lineTo(508, 118); g.lineTo(388, 118); g.closePath(); g.fill();
+  g.strokeStyle = '#c8141c'; g.lineWidth = 10; g.lineJoin = 'round'; g.stroke();
+  g.strokeStyle = '#111'; g.lineWidth = 9; g.beginPath(); g.moveTo(432, 104); g.bezierCurveTo(432, 70, 466, 84, 462, 46); g.stroke();
   for (let k = 0; k < 2; k++) {
     const y = 128 + k * 96;
     for (let i = 0; i < 32; i++) for (let j = 0; j < 3; j++) { g.fillStyle = (i + j) % 2 ? '#f5f5f5' : '#0c0c0c'; g.fillRect(i * 32, y + j * 32, 32, 32); }
@@ -492,6 +511,7 @@ export function signAtlas() {
 }
 export const SIGN_UV = {
   chevL: [0, 0, 128, 128], chevR: [128, 0, 128, 128], start: [0, 128, 1024, 96], finish: [0, 224, 1024, 96],
+  limit: [256, 0, 128, 128], bend: [384, 0, 128, 128], checker: [0, 128, 288, 96],
   ad: (i) => [(i % 2) * 512, 352 + (i / 2 | 0) * 224, 512, 224],
 };
 
@@ -531,4 +551,77 @@ export function skyline(seed) {
   }
   const t = tex(c, { aniso: 4 }); t.wrapT = THREE.ClampToEdgeWrapping;
   return t;
+}
+
+// ------------------------------------------------------------- race day
+const pick = (r, a) => a[(r() * a.length) | 0];
+function paintPerson(g, x0, y0, w, h, r) {
+  const cx = x0 + w / 2, H = h * (0.8 + r() * 0.16), top = y0 + h - H - 2;
+  const skin = pick(r, ['#f1c9a5', '#dba77c', '#bd7f55', '#8c5c3c', '#6b432a', '#e9b996']);
+  const shirt = hsl(r() * 360, 35 + r() * 50, 28 + r() * 45), pants = pick(r, ['#1f2a44', '#2b2b2e', '#4a4f5a', '#3b4a2f', '#5b4a3a', '#20242c', '#6a6f7a']);
+  g.fillStyle = pants;
+  g.fillRect(cx - H * 0.08, top + H * 0.52, H * 0.07, H * 0.44); g.fillRect(cx + H * 0.01, top + H * 0.52, H * 0.07, H * 0.44);
+  g.fillStyle = '#121214'; g.fillRect(cx - H * 0.09, top + H * 0.955, H * 0.09, H * 0.04); g.fillRect(cx + H * 0.005, top + H * 0.955, H * 0.09, H * 0.04);
+  g.fillStyle = shirt; g.beginPath(); g.roundRect(cx - H * 0.115, top + H * 0.17, H * 0.23, H * 0.39, H * 0.045); g.fill();
+  g.lineCap = 'round'; g.lineWidth = H * 0.052;
+  const sleeve = r() < 0.55 ? shirt : skin;
+  for (const sg of [-1, 1]) {
+    const up = r() < 0.28, hx = cx + sg * H * (up ? 0.2 : 0.15), hy = top + H * (up ? 0.02 : 0.5);
+    g.strokeStyle = sleeve; g.beginPath(); g.moveTo(cx + sg * H * 0.11, top + H * 0.21); g.lineTo(hx, hy); g.stroke();
+    g.fillStyle = skin; g.beginPath(); g.arc(hx, hy, H * 0.028, 0, 7); g.fill();
+    if (up && r() < 0.4) {
+      g.strokeStyle = '#d8d8d8'; g.lineWidth = 2; g.beginPath(); g.moveTo(hx, hy); g.lineTo(hx + sg * H * 0.04, hy - H * 0.2); g.stroke(); g.lineWidth = H * 0.052;
+      g.fillStyle = hsl(r() * 360, 80, 50); g.fillRect(hx + sg * H * 0.04 + (sg < 0 ? -H * 0.14 : 0), hy - H * 0.2, H * 0.14, H * 0.09);
+    }
+  }
+  g.fillStyle = skin; g.fillRect(cx - H * 0.024, top + H * 0.125, H * 0.048, H * 0.06);
+  g.beginPath(); g.arc(cx, top + H * 0.085, H * 0.066, 0, 7); g.fill();
+  g.fillStyle = r() < 0.35 ? hsl(r() * 360, 60, 42) : pick(r, ['#1b1410', '#3a2a1c', '#111', '#6b5a48', '#c9b79a']);
+  g.beginPath(); g.arc(cx, top + H * 0.075, H * 0.07, Math.PI, 0); g.fill();
+  g.globalCompositeOperation = 'source-atop';
+  const gr = g.createLinearGradient(0, top, 0, top + H);
+  gr.addColorStop(0, 'rgba(255,255,255,0.08)'); gr.addColorStop(1, 'rgba(0,0,0,0.3)');
+  g.fillStyle = gr; g.fillRect(x0, y0, w, h);
+  g.globalCompositeOperation = 'source-over';
+}
+
+// 16 spectators in a 1024x512 atlas (8 columns, 2 rows).
+export const CROWD_N = 16;
+export function crowdAtlas(seed) {
+  const c = mk(1024, 512), g = c.getContext('2d'), r = mulberry32(seed);
+  for (let i = 0; i < CROWD_N; i++) {
+    const x = (i % 8) * 128, y = (i / 8 | 0) * 256;
+    g.save(); g.beginPath(); g.rect(x + 2, y + 2, 124, 252); g.clip(); paintPerson(g, x + 6, y + 6, 116, 244, r); g.restore();
+  }
+  return tex(c, { clamp: true, aniso: 4 });
+}
+export const crowdUV = (i) => { const x = (i % 8) * 128, y = (i / 8 | 0) * 256; return [(x + 3) / 1024, 1 - (y + 253) / 512, (x + 125) / 1024, 1 - (y + 3) / 512]; };
+
+const BOARDS = [
+  ['NITROX', '#101418', '#ffd400'], ['KESTREL', '#0d2a52', '#ffffff'], ['GRIT TYRES', '#1c1c1c', '#ff5a1f'], ['REDLINE', '#c21a12', '#ffffff'],
+  ['APEX OILS', '#f4c20d', '#111111'], ['VOLT', '#14a37a', '#ffffff'], ['TORQUE', '#ffffff', '#1a2f8f'], ['HALO BRAKES', '#5b2a86', '#ffe9c9'],
+];
+// Eight trackside advertising boards (512x128 each).
+export function bannerAtlas() {
+  const c = mk(1024, 512), g = c.getContext('2d');
+  for (let i = 0; i < 8; i++) {
+    const x = (i % 2) * 512, y = (i / 2 | 0) * 128, b = BOARDS[i];
+    g.fillStyle = b[1]; g.fillRect(x, y, 512, 128);
+    g.fillStyle = 'rgba(0,0,0,0.14)'; g.fillRect(x, y + 104, 512, 24);
+    g.fillStyle = b[2]; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = 'italic 900 84px "Arial Black", Impact, sans-serif';
+    g.fillText(b[0], x + 256, y + 60, 440);
+    g.fillRect(x + 18, y + 108, 476, 6);
+  }
+  return tex(c, { clamp: true, aniso: 8 });
+}
+export const bannerUV = (i) => { const x = (i % 2) * 512, y = (i / 2 | 0) * 128; return [x / 1024, 1 - (y + 128) / 512, (x + 512) / 1024, 1 - y / 512]; };
+
+// Name and number worn on a rider's back.
+export function backPatch(name, number, ink) {
+  const c = mk(128, 128), g = c.getContext('2d');
+  g.clearRect(0, 0, 128, 128);
+  g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '900 30px "Arial Black", Impact, sans-serif'; g.fillText(name.toUpperCase(), 64, 22, 120);
+  g.font = 'italic 900 92px "Arial Black", Impact, sans-serif'; g.fillText(String(number), 62, 84, 122);
+  return tex(c, { clamp: true, aniso: 4 });
 }

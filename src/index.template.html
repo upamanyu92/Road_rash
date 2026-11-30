@@ -122,7 +122,24 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 #loadT::after{content:"";display:block;width:120px;height:2px;margin:12px auto 0;background:linear-gradient(90deg,transparent,var(--acc),transparent);animation:ld 1s linear infinite}
 @keyframes ld{0%{transform:translateX(-40px)}100%{transform:translateX(40px)}}
 
+#lights{position:absolute;left:50%;top:max(58px,calc(env(safe-area-inset-top) + 50px));transform:translateX(-50%);display:flex;gap:9px;padding:8px 12px;background:#060607;border:1px solid #2a2a2e;border-radius:9px;box-shadow:0 6px 20px rgba(0,0,0,.5)}
+#lights i{width:22px;height:22px;border-radius:50%;background:#2a0707;box-shadow:inset 0 0 6px #000}
+#lights i.on{background:#ff2414;box-shadow:0 0 16px 4px rgba(255,40,20,.75),inset 0 0 4px #ffb0a0}
+#tower{position:absolute;left:14px;top:176px;width:min(188px,40vw);display:grid;gap:2px;font-weight:700;font-size:14px;letter-spacing:.04em}
+#tower div{display:grid;grid-template-columns:24px 1fr auto;align-items:center;background:rgba(8,8,11,.62);border-left:3px solid rgba(255,255,255,.28);padding:3px 8px 2px 0;text-shadow:none}
+#tower b{font-family:var(--disp);font-size:19px;font-weight:600;text-align:center;line-height:1}
+#tower span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tower i{font-style:normal;font-variant-numeric:tabular-nums;color:var(--dim);padding-left:8px}
+#tower .me{border-left-color:var(--acc2);background:rgba(255,176,32,.22)}#tower .me span{color:var(--acc2)}
+#draft{position:absolute;left:50%;bottom:max(150px,calc(env(safe-area-inset-bottom) + 140px));transform:translateX(-50%);font-family:var(--disp);font-size:20px;font-weight:600;letter-spacing:.22em;color:#9be7ff;padding:1px 12px 0;border:1px solid rgba(120,215,255,.5);border-radius:4px;background:rgba(10,30,44,.55)}
+#resClass{margin-top:10px;font-size:15px}
+#resClass td{padding:3px 0;border-top:1px solid var(--line);font-family:var(--txt)!important;font-size:15px!important;font-variant-numeric:tabular-nums}
+#resClass td:first-child{width:26px;color:var(--dim)}#resClass td:last-child{text-align:right}
+#resClass tr.me td{color:var(--acc2)}
+#resSec{font-weight:600;font-size:13px;color:var(--dim);letter-spacing:.04em;margin-top:8px;font-variant-numeric:tabular-nums}
+.sheet h4{margin:14px 0 0;font-size:11px;letter-spacing:.24em;color:var(--dim);font-weight:700}
 @media (max-height:520px){
+  #tower{top:132px;font-size:12px;width:150px}#tower b{font-size:16px}#draft{bottom:112px}
   .tagline,.help{display:none}
   .panel{grid-template-columns:1.25fr 1fr;gap:8px 12px}
   .actions{grid-column:1/-1}
@@ -143,6 +160,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 @media (orientation:portrait){
   .speedo{bottom:auto;top:132px;width:170px}#spdN{font-size:54px}.speedo .spd{top:28px}
   .vitals{top:auto;bottom:210px}.target{top:auto;bottom:210px}
+  #tower{top:266px}#draft{bottom:auto;top:272px;left:auto;right:14px;transform:none;font-size:16px}#lights{top:92px}#cop{top:346px}
   #cop{top:300px}
   .cash{display:none}
 }
@@ -177,6 +195,9 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
       <div class="gear" id="gearL">1</div>
       <div class="nitro"><i id="nitroFill"></i><label>NITRO</label></div>
     </div>
+    <div id="tower"></div>
+    <div id="lights" class="hide"><i></i><i></i><i></i><i></i><i></i></div>
+    <div id="draft" class="hide">SLIPSTREAM</div>
     <div id="cop" class="hide">POLICE</div>
     <div id="msg"></div>
     <div id="count"></div>
@@ -206,6 +227,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
   <div id="results" class="ovl hide"><div class="sheet">
     <div class="rh" id="resTitle"></div><div class="rsub" id="resSub"></div>
     <table id="resRows"></table>
+    <h4>CLASSIFICATION</h4><table id="resClass"></table><div id="resSec"></div>
     <div class="rbtn"><button id="resRetry">RETRY</button><button id="resMenu">GARAGE</button><button id="resNext" class="primary">NEXT ROUTE</button></div>
   </div></div>
 

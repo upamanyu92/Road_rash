@@ -33,7 +33,7 @@ export class Biker {
     Object.assign(this, {
       s, x, v: 0, vx: 0, pushVx: 0, drift: 0, lean: 0, yaw: 0, pitch: 0, y: 0, vy: 0, air: 0, airborne: false, airT: 0, gvyPrev: 0,
       state: 'ride', stT: 0, health: this.maxHealth, atk: null, atkCd: 0, inv: 0, hitT: 0, regenT: 0, finished: false, finishPos: 0,
-      nitro: 1, nitroOn: false, dmg: 0, scrape: 0, steerIn: 0, accelNow: 0, crashes: 0, out: false,
+      nitro: 1, nitroOn: false, dmg: 0, scrape: 0, steerIn: 0, accelNow: 0, crashes: 0, out: false, draft: 0, finishT: 0,
       laneX: x, laneT: 2 + Math.random() * 4, engT: 0, engCd: 4 + Math.random() * 6, sPrev: s, runPhase: 0, runDir: 1, wheel: 0,
       rs: s, rx: x, ry: 0, rvs: 0, rvx: 0, rvy: 0, rang: 0, rspin: 0, bikeRollT: 0, bikeSpin: 0,
     });
@@ -44,7 +44,8 @@ export class Biker {
   _attach() {
     const m = this.model;
     if (m.rider.parent !== m.tilt) m.tilt.add(m.rider);
-    m.rider.position.set(0, 0, 0); m.rider.quaternion.identity(); m.body.position.set(0, 0, 0);
+    m.rider.position.set(0, 0, 0); m.rider.quaternion.identity(); m.body.position.set(0, 0, 0); m.body.rotation.set(0, 0, 0);
+    m.helmet.rotation.z = 0; m.patch.visible = true;
     m.helmet.position.copy(HEAD_RIDE); m.helmet.rotation.x = 0.22;
     for (const k in MORPH) { m.jacket.morphTargetInfluences[MORPH[k]] = 0; m.dark.morphTargetInfluences[MORPH[k]] = 0; }
     m.weapon.visible = !!this.weapon;
@@ -58,10 +59,18 @@ export class Biker {
     if (nitroOn && !this.nitroOn) g.audio.nitro();
     this.nitro = nitroOn ? Math.max(0, this.nitro - dt * 0.24) : Math.min(1, this.nitro + dt * 0.028);
     this.nitroOn = nitroOn;
-    const vmax = this.vmax * (nitroOn ? 1.24 : 1) * (1 - this.dmg * 0.0016);
+    // slipstream: tuck in behind another rider for a tow
+    let tow = 0;
+    if (this.v > 28) for (const o of g.bikers) {
+      if (o === this || o.out || o.state !== 'ride') continue;
+      const ds = o.s - this.s;
+      if (ds > 2.5 && ds < 24 && Math.abs(o.x - this.x) < 1.3) tow = Math.max(tow, 1 - (ds - 2.5) / 21.5);
+    }
+    this.draft = damp(this.draft, tow, tow > this.draft ? 2.5 : 4, dt);
+    const vmax = this.vmax * (nitroOn ? 1.24 : 1) * (1 - this.dmg * 0.0016) * (1 + this.draft * 0.07);
     let a = 0;
     if (!this.airborne) {
-      if (inp.throttle > 0) a += this.accel * inp.throttle * (nitroOn ? 1.9 : 1) * Math.max(0, 1 - Math.pow(this.v / vmax, 2.4));
+      if (inp.throttle > 0) a += this.accel * inp.throttle * (nitroOn ? 1.9 : 1) * (1 + this.draft * 0.35) * Math.max(0, 1 - Math.pow(this.v / vmax, 2.4));
       else a -= 1.2 + this.v * 0.035;
       if (this.v > vmax) a -= (this.v - vmax) * 0.8;
       if (inp.brake > 0) a -= 27 * inp.brake;
@@ -71,8 +80,11 @@ export class Biker {
     this.accelNow = a; this.braking = inp.brake > 0;
     this.v = Math.max(0, this.v + a * dt);
     const sf = clamp(this.v / 10, 0, 1), rate = lerp(7, 10.5, clamp(this.v / 60, 0, 1)) * this.handling * (off ? 0.7 : 1);
-    if (!this.airborne) this.vx = damp(this.vx, inp.steer * rate * sf, 7.5, dt);
-    this.drift = this.airborne ? 0 : T.curv * this.v * this.v * 0.058;
+    // the bike has to roll into a turn: steering response gets heavier with speed
+    if (!this.airborne) this.vx = damp(this.vx, inp.steer * rate * sf, lerp(8.5, 5.2, clamp(this.v / 70, 0, 1)), dt);
+    // bends push the bike wide with the square of speed: carry too much and you run out of road
+    this.drift = this.airborne ? 0 : T.curv * this.v * this.v * 0.096;
+    this.sliding = Math.abs(this.drift) > 4.6 && !off;
     this.steerIn = inp.steer;
   }
 
@@ -237,7 +249,7 @@ export class Biker {
     this.rvy = 3.5 + Math.min(6, this.v * 0.07); this.rang = 0; this.rspin = clamp(this.v * 0.2, 4, 13);
     this.bikeRollT = (kickX >= 0 ? -1 : 1) * 1.42; this.bikeSpin = (Math.random() - 0.5) * 3;
     this.vx = -kickX * 0.4; this.pushVx = 0; this.drift = 0;
-    g.scene.add(m.rider); m.body.position.set(0, -1.0, 0.1); m.weapon.visible = false;
+    g.scene.add(m.rider); m.body.position.set(0, -1.0, 0.1); m.body.rotation.set(0, 0, 0); m.helmet.rotation.z = 0; m.weapon.visible = false; m.patch.visible = false;
     g.onCrash(this, cause, by);
   }
 
@@ -317,6 +329,10 @@ export class Biker {
       const a = this.atk; let w = 0, key = null, sg = -1;
       if (a) { w = Math.pow(Math.sin(Math.PI * clamp(a.t / a.dur, 0, 1)), 0.6); sg = a.side > 0 ? -1 : 1; key = (a.type === 'kick' ? 'kick' : 'punch') + (a.side > 0 ? 'R' : 'L'); }
       for (const k in MORPH) { const v = k === key ? w : 0; ji[MORPH[k]] = v; di[MORPH[k]] = v; }
+      // hang off the inside of the bike and keep the head level, like a racer through a bend
+      const tuck = clamp(this.v / 70, 0, 1);
+      m.body.position.set(-this.lean * 0.17, -tuck * 0.02, tuck * 0.03); m.body.rotation.z = this.lean * 0.16; m.body.rotation.x = tuck * 0.07;
+      m.helmet.rotation.z = -this.lean * 0.62;
       if (this.weapon) {
         const punching = a && a.type !== 'kick', hk = punching ? sg : -1, hw = punching ? w : 0;
         m.weapon.position.lerpVectors(HAND_REST[hk], HAND_PUNCH[hk], hw);

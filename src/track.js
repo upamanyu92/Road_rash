@@ -149,6 +149,15 @@ export class Track {
     }
   }
 
+  // Terrain height (R) and distance to the road (G) for shaders that plant things on the ground.
+  heightTexture() {
+    const n = this.gw * this.gh, d = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) { d[i * 2] = this.H[i]; d[i * 2 + 1] = this.D[i]; }
+    const t = new THREE.DataTexture(d, this.gw, this.gh, THREE.RGFormat, THREE.FloatType);
+    t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true;
+    return t;
+  }
+
   heightAt(x, z) {
     const C = this.cell, fx = clamp((x - this.gx0) / C, 0, this.gw - 1.001), fz = clamp((z - this.gz0) / C, 0, this.gh - 1.001);
     const ix = fx | 0, iz = fz | 0, tx = fx - ix, tz = fz - iz, H = this.H, k = iz * this.gw + ix;
@@ -201,6 +210,15 @@ class Batch {
     this.face(off(hy, 1), Y, hz, hx, col); if (!noBottom) this.face(off(hy, -1), neg(Y), hx, hz, col);
     this.face(off(hz, 1), Z, hx, hy, col); this.face(off(hz, -1), neg(Z), hy, hx, col);
   }
+  // Open tapered cylinder standing on (x, y, z).
+  cyl(x, y, z, r0, r1, h, col, seg = 6) {
+    const base = this.count;
+    for (let k = 0; k <= seg; k++) {
+      const a = k / seg * 6.2831853, c = Math.cos(a), sn = Math.sin(a);
+      this.v(x + c * r0, y, z + sn * r0, c, 0.1, sn, col); this.v(x + c * r1, y + h, z + sn * r1, c, 0.1, sn, col);
+    }
+    for (let k = 0; k < seg; k++) { const b = base + k * 2; this.quad(b + 2, b, b + 1, b + 3); }
+  }
   geometry(m, col, mat4) {
     const pos = m.attributes.position, nor = m.attributes.normal, base = this.count, v = new THREE.Vector3(), nm = new THREE.Matrix3().getNormalMatrix(mat4);
     for (let i = 0; i < pos.count; i++) {
@@ -228,16 +246,21 @@ class Batch {
 
 class VegBatch extends Batch {
   constructor() { super(); this.sway = []; }
-  add(x, y, z, w, h, cell, tint, rot) {
-    const q = TX.VEG_CELLS[cell], u0 = (q.x + 4) / 1024, u1 = (q.x + q.w - 4) / 1024, v1 = 1 - (q.y + 4) / 1024, v0 = 1 - (q.y + q.h - 4) / 1024;
-    for (let k = 0; k < 2; k++) {
-      const a = rot + k * Math.PI / 2, dx = Math.cos(a) * w / 2, dz = Math.sin(a) * w / 2;
+  // Upright card set (2 or 3 crossed planes). `fixed` gives every vertex the same sway value (used for the crowd).
+  addUV(x, y, z, w, h, uv, tint, rot, planes = 2, fixed = 0) {
+    const [u0, v0, u1, v1] = uv;
+    for (let k = 0; k < planes; k++) {
+      const a = rot + k * Math.PI / planes, dx = Math.cos(a) * w / 2, dz = Math.sin(a) * w / 2;
       const nx = Math.cos(a) * 0.75, nz = Math.sin(a) * 0.75;
       const i0 = this.v(x - dx, y, z - dz, -nx, 0.55, -nz, tint, u0, v0), i1 = this.v(x + dx, y, z + dz, nx, 0.55, nz, tint, u1, v0);
       const i2 = this.v(x + dx, y + h, z + dz, nx * 0.7, 0.9, nz * 0.7, tint, u1, v1), i3 = this.v(x - dx, y + h, z - dz, -nx * 0.7, 0.9, -nz * 0.7, tint, u0, v1);
-      this.sway.push(0, 0, h * 0.012, h * 0.012);
+      if (fixed) this.sway.push(fixed, fixed, fixed, fixed); else this.sway.push(0, 0, h * 0.012, h * 0.012);
       this.idx.push(i0, i1, i2, i0, i2, i3, i0, i2, i1, i0, i3, i2);
     }
+  }
+  add(x, y, z, w, h, cell, tint, rot, planes = 2) {
+    const q = TX.VEG_CELLS[cell];
+    this.addUV(x, y, z, w, h, [(q.x + 4) / 1024, 1 - (q.y + q.h - 4) / 1024, (q.x + q.w - 4) / 1024, 1 - (q.y + 4) / 1024], tint, rot, planes);
   }
 }
 
@@ -250,7 +273,11 @@ export class World {
     this.obst = [];
     this.walls = { L: null, R: null };
     this.disposables = [];
-    this.timeU = opts.timeU;
+    this.timeU = opts.timeU; this.q = opts.q || {};
+    // stretches of road lined with barriers, sponsor boards and spectators
+    const L = track.finish;
+    this.zones = [[START_S - 40, START_S + 250], [L - 260, L + 80], [L * 0.38 - 90, L * 0.38 + 90], [L * 0.69 - 90, L * 0.69 + 90]];
+    this.startLights = [];
     this._materials();
     this._tiles();
     this.chunks = [];
@@ -263,10 +290,11 @@ export class World {
   }
 
   _own(x) { this.disposables.push(x); return x; }
+  inZone(s) { for (const z of this.zones) if (s >= z[0] && s < z[1]) return true; return false; }
 
   _materials() {
     const d = this.def, own = (x) => this._own(x), M = this.mat = {};
-    const asph = own(TX.asphalt(d.seed, d.wet)), grain = own(TX.grainNormal(256, 3, 2.2, 1));
+    const asph = own(TX.asphalt(d.seed, d.wet, this.q.road || 1024)), grain = own(TX.grainNormal(256, 3, 2.2, 1));
     grain.repeat.set(6, 14);
     M.road = own(new THREE.MeshStandardMaterial({ map: asph, normalMap: grain, normalScale: new THREE.Vector2(0.55, 0.55), roughness: d.wet ? 1 : 0.86, metalness: 0 }));
     if (d.wet) {
@@ -289,7 +317,7 @@ export class World {
     };
     M.misc = own(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.05 }));
     M.metal = own(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.85 }));
-    const atlas = own(TX.vegetationAtlas(d.biome, d.seed + 17));
+    const atlas = own(TX.vegetationAtlas(d.biome, d.seed + 17, this.q.atlas || 1024));
     M.veg = own(new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.42, vertexColors: true, roughness: 1, metalness: 0 }));
     const tu = this.timeU;
     M.veg.onBeforeCompile = (sh) => {
@@ -303,6 +331,19 @@ export class World {
     M.sign = own(new THREE.MeshStandardMaterial({ map: own(TX.signAtlas()), roughness: 0.6, metalness: 0.1 }));
     if (d.night) { M.sign.emissive = new THREE.Color(0.25, 0.25, 0.25); M.sign.emissiveMap = M.sign.map; }
     M.emissive = own(new THREE.MeshBasicMaterial({ vertexColors: true }));
+    M.decal = own(new THREE.MeshStandardMaterial({ map: M.sign.map, roughness: 0.82, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    M.paint = own(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    M.banner = own(new THREE.MeshStandardMaterial({ map: own(TX.bannerAtlas()), roughness: 0.7, metalness: 0 }));
+    if (d.night) { M.banner.emissive = new THREE.Color(0.18, 0.18, 0.18); M.banner.emissiveMap = M.banner.map; }
+    const crowdTex = own(TX.crowdAtlas(d.seed + 41));
+    M.crowd = own(new THREE.MeshStandardMaterial({ map: crowdTex, alphaTest: 0.5, vertexColors: true, roughness: 1, metalness: 0 }));
+    M.crowd.onBeforeCompile = (sh) => {
+      sh.uniforms.uTime = this.timeU;   // spectators bounce on the spot, each on their own beat
+      sh.vertexShader = 'uniform float uTime;\nattribute float aSway;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+        `#include <begin_vertex>
+         transformed.y += max(0.0, sin(uTime * 6.5 + aSway * 40.0)) * 0.085 * step(1.5, aSway);`);
+    };
+    M.crowdDepth = own(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: crowdTex, alphaTest: 0.5 }));
     M.glow = own(new THREE.MeshBasicMaterial({ map: own(TX.glowTexture()), vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     M.wire = own(new THREE.LineBasicMaterial({ color: 0x0c0c0c }));
     if (d.city) {
@@ -361,7 +402,9 @@ export class World {
     const i0 = ci * ROWS, i1 = Math.min(t.n - 1, i0 + ROWS), grp = new THREE.Group();
     const road = new Batch(), sh = new Batch(), misc = new Batch(), metal = new Batch(), veg = new VegBatch(), sign = new Batch();
     const em = new Batch(), glow = new Batch(), bld = [new Batch(), new Batch()], neon = new Batch(), wires = [];
+    const crowd = new VegBatch(), banner = new Batch(), decal = new Batch(), paint = new Batch();
     const WHITE = [1, 1, 1];
+    let zone = false;
     // world point on row i at lateral offset x (track right = +x), on the banked road plane
     const pt = (i, x) => [P[i * 3] + R[i * 3] * x, P[i * 3 + 1] + R[i * 3 + 1] * x, P[i * 3 + 2] + R[i * 3 + 2] * x];
     const hr = (i) => { const x = -T[i * 3 + 2], z = T[i * 3], l = Math.hypot(x, z); return [x / l, z / l]; };   // horizontal right
@@ -418,14 +461,18 @@ export class World {
     if (def.guard === 'L') rail(-1); if (def.guard === 'R') rail(1);
 
     // --- scenery, row by row
-    const veget = (i, sgn, dmin, dmax, cells, hRange, aspect, pw, obstacle) => {
+    const BARK = [0.15, 0.105, 0.075];
+    const veget = (i, sgn, dmin, dmax, cells, hRange, aspect, pw, obstacle, trunk = 0) => {
+      if (zone && dmin < 17) dmin = 17;
       const d = dmin + (dmax - dmin) * Math.pow(r(), pw), h2 = hr(i), jit = (r() - 0.5) * STEP;
       const X = P[i * 3] + h2[0] * d * sgn + T[i * 3] * jit, Z = P[i * 3 + 2] + h2[1] * d * sgn + T[i * 3 + 2] * jit;
       if (t.roadDist(X, Z) < dmin - 4) return;
       const y = t.heightAt(X, Z);
       if (def.sea && y < 2.2) return;
       const cell = cells[(r() * cells.length) | 0], h = lerp(hRange[0], hRange[1], r()), k = 0.72 + r() * 0.38;
-      veg.add(X, y - 0.12, Z, h * aspect, h, cell, [k, k * (0.94 + r() * 0.1), k * 0.95], r() * 3.14);
+      veg.add(X, y - 0.12, Z, h * aspect, h, cell, [k, k * (0.94 + r() * 0.1), k * 0.95], r() * 3.14, trunk && d < 80 ? 3 : 2);
+      // a real trunk for trees close to the road, so they hold up as you pass
+      if (trunk && d < 60) { const tr = h * 0.013 * (0.8 + r() * 0.5); misc.cyl(X, y - 0.4, Z, tr * 1.25, tr * 0.7, h * trunk + 0.4, mul3(BARK, 0.8 + r() * 0.5)); }
       if (obstacle && d < 20) this.addObstacle(i * STEP + jit, d * sgn, obstacle);
     };
     const rockGeo = World.rocks();
@@ -443,11 +490,13 @@ export class World {
     for (let i = i0; i < i1; i++) {
       const s = i * STEP, kappa = t.curv[i], h2 = hr(i);
       const seaSide = def.sea ? -1 : 0;
+      zone = this.inZone(s);
+      this._raceRow(i, zone, { misc, metal, sign, crowd, banner, paint, wires, pt, gpt, hr });
       for (const sgn of [-1, 1]) {
         if (def.biome === 'forest') {
-          if (r() < 0.95) veget(i, sgn, 11, 150, [0, 1, 2, 3], [11, 20], 0.5, 2.0, 0.4);
-          if (r() < 0.55) veget(i, sgn, 11, 90, [0, 1, 2, 3], [9, 17], 0.5, 1.3, 0.4);
-          if (r() < 0.3) veget(i, sgn, 12, 80, [4, 5, 6], [6, 10], 1, 1.4, 0.4);
+          if (r() < 0.95) veget(i, sgn, 11, 150, [0, 1, 2, 3], [11, 20], 0.5, 2.0, 0.4, 0.42);
+          if (r() < 0.55) veget(i, sgn, 11, 90, [0, 1, 2, 3], [9, 17], 0.5, 1.3, 0.4, 0.42);
+          if (r() < 0.3) veget(i, sgn, 12, 80, [4, 5, 6], [6, 10], 1, 1.4, 0.4, 0.36);
           if (r() < 0.55) veget(i, sgn, 8.5, 40, [8, 9, 7], [1.3, 3.2], 1, 1.6, 0);
           if (r() < 0.9) veget(i, sgn, 6.6, 22, [10, 11], [0.5, 1.2], 1.4, 1.2, 0);
           if (r() < 0.03) rock(i, sgn, 10, 60, 0.6, 2.6);
@@ -457,8 +506,8 @@ export class World {
             if (r() < 0.06) veget(i, sgn, 8.2, 14, [6, 7, 9], [0.9, 1.8], 1, 1, 0);
           } else {
             if (r() < 0.14) veget(i, sgn, 11, 90, [0, 1, 2], [9, 15], 0.5, 1.5, 0.35);
-            if (r() < 0.1) veget(i, sgn, 14, 130, [3], [8, 14], 0.5, 1.2, 0.4);
-            if (r() < 0.16) veget(i, sgn, 13, 140, [4, 5], [5, 9], 1, 1.2, 0.4);
+            if (r() < 0.1) veget(i, sgn, 14, 130, [3], [8, 14], 0.5, 1.2, 0.4, 0.42);
+            if (r() < 0.16) veget(i, sgn, 13, 140, [4, 5], [5, 9], 1, 1.2, 0.4, 0.36);
             if (r() < 0.6) veget(i, sgn, 8.5, 80, [6, 7, 8, 9], [1.2, 3.4], 1, 1.5, 0);
             if (r() < 0.95) veget(i, sgn, 6.6, 30, [10, 11], [0.5, 1.3], 1.4, 1.3, 0);
             if (r() < 0.04) rock(i, sgn, 10, 70, 0.6, 3.2);
@@ -487,6 +536,12 @@ export class World {
         sign.face([p[0], y, p[2]], [-T[i * 3], 0, -T[i * 3 + 2]], [h2[0] * 0.55, 0, h2[1] * 0.55], [0, 0.55, 0], WHITE, uv);
         misc.box(p[0] + T[i * 3] * 0.05, p[1] + 0.5, p[2] + T[i * 3 + 2] * 0.05, h2[0], h2[1], 0.07, 1.9, 0.07, [0.4, 0.4, 0.4]);
         this.addObstacle(s, x, 0.22);
+        // straw bales stacked in front of the sign, as on a closed-road course
+        const q = pt(i, out * (RH + 1.5));
+        for (const o of [-1.7, 0, 1.7]) {
+          const k = 0.85 + r() * 0.3;
+          misc.box(q[0] + T[i * 3] * o, q[1] + 0.02, q[2] + T[i * 3 + 2] * o, h2[0], h2[1], 0.62, 0.56, 1.55, [0.62 * k, 0.48 * k, 0.2 * k]);
+        }
       }
 
       // utility poles + wires
@@ -531,12 +586,120 @@ export class World {
     add(misc.build(this.mat.misc, 3)); add(metal.build(this.mat.metal, 3)); add(sign.build(this.mat.sign, 1));
     const vm = add(veg.build(this.mat.veg, 3)); if (vm) vm.customDepthMaterial = this.mat.vegDepth;
     add(em.build(this.mat.emissive, 0));
+    if (ci === 0) this._startGrid(grp, { paint, decal, misc });
+    this._finishLine(i0, i1, decal);
+    add(banner.build(this.mat.banner, 2)); add(decal.build(this.mat.decal, 2)); add(paint.build(this.mat.paint, 2));
+    const cm = add(crowd.build(this.mat.crowd, 3)); if (cm) cm.customDepthMaterial = this.mat.crowdDepth;
     const gm = add(glow.build(this.mat.glow, 0)); if (gm) gm.renderOrder = 2;
     if (def.city) { add(bld[0].build(this.mat.bld[0], 0)); add(bld[1].build(this.mat.bld[1], 0)); add(neon.build(this.mat.neon, 0)); }
     if (wires.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3)); grp.add(new THREE.LineSegments(g, this.mat.wire)); }
     grp.traverse((o) => { if (o.geometry) { o.geometry.computeBoundingSphere(); o.frustumCulled = true; } });
     this.group.add(grp);
     return { grp, s0: i0 * STEP, s1: i1 * STEP };
+  }
+
+  // Kerbs, fences, speed signs and — inside spectator zones — barriers, boards and crowd.
+  _raceRow(i, zone, B) {
+    const t = this.track, def = this.def, r = this.rnd, P = t.pos, T = t.tan, s = i * STEP, kappa = t.curv[i], h = B.hr(i);
+    const tx = T[i * 3], tz = T[i * 3 + 2];
+    if (!def.city && Math.abs(kappa) > 0.004) {
+      const ins = kappa > 0 ? -1 : 1, col = i % 2 ? [0.72, 0.05, 0.04] : [0.88, 0.88, 0.85], up = [t.up[i * 3], t.up[i * 3 + 1], t.up[i * 3 + 2]];
+      const a0 = B.pt(i, ins * (RH - 0.02)), a1 = B.pt(i, ins * (RH + 0.9)), b0 = B.pt(i + 1, ins * (RH - 0.02)), b1 = B.pt(i + 1, ins * (RH + 0.9));
+      const v = (q, dy) => B.paint.v(q[0], q[1] + dy, q[2], up[0], up[1], up[2], col);
+      const A0 = v(a0, 0.03), A1 = v(a1, -0.04), B0 = v(b0, 0.03), B1 = v(b1, -0.04);
+      if (ins < 0) B.paint.quad(A1, A0, B0, B1); else B.paint.quad(A0, A1, B1, B0);
+    }
+    if (!def.city && i % 230 === 60) {
+      const p = B.pt(i, RH + 2.3), uvr = TX.SIGN_UV.limit, uv = [uvr[0] / 1024, 1 - (uvr[1] + uvr[3]) / 1024, (uvr[0] + uvr[2]) / 1024, 1 - uvr[1] / 1024];
+      B.sign.face([p[0], p[1] + 1.9, p[2]], [-tx, 0, -tz], [h[0] * 0.42, 0, h[1] * 0.42], [0, 0.42, 0], [1, 1, 1], uv);
+      B.misc.box(p[0] + tx * 0.05, p[1] + 0.7, p[2] + tz * 0.05, h[0], h[1], 0.07, 2.4, 0.07, [0.4, 0.4, 0.4]);
+      this.addObstacle(s, RH + 2.3, 0.2);
+    }
+    if (!def.city && !zone && i % 2 === 0 && i + 2 < t.n) for (const sgn of [-1, 1]) {
+      if ((def.sea && sgn < 0) || t.noise.n2(s / 240 + sgn * 9.1, 3.7) < 0.05) continue;
+      const a = B.gpt(i, sgn * 10.1), b = B.gpt(i + 2, sgn * 10.1);
+      if ((def.sea && a[1] < 2.5) || t.roadDist(a[0], a[2]) < 7) continue;
+      B.misc.box(a[0], a[1] + 0.5, a[2], h[0], h[1], 0.11, 1.3, 0.11, [0.3, 0.235, 0.17]);
+      for (const y of [0.38, 0.72, 1.06]) B.wires.push(a[0], a[1] + y, a[2], b[0], b[1] + y, b[2]);
+    }
+    if (!zone) return;
+    for (const sgn of [-1, 1]) {
+      if (def.sea && sgn < 0) continue;
+      const d0 = def.city ? RH + 1.3 : RH + 2.5;
+      const g = (row, d) => { if (def.city) { const q = B.pt(row, sgn * d); q[1] += 0.16; return q; } return B.gpt(row, sgn * d); };
+      const a = g(i, d0), b = g(i + 1, d0), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, mz = (a[2] + b[2]) / 2;
+      const ux = (b[0] - a[0]) / 2, uy = (b[1] - a[1]) / 2, uz = (b[2] - a[2]) / 2;
+      const bi = ((i / 2) | 0) % 8, uvb = TX.bannerUV(bi), mid = (uvb[0] + uvb[2]) / 2, first = sgn < 0 ? i % 2 === 0 : i % 2 === 1;
+      const N = [-h[0] * sgn, 0, -h[1] * sgn];
+      B.banner.face([mx, my + 0.62, mz], N, [-sgn * ux, -sgn * uy, -sgn * uz], [0, 0.46, 0], [1, 1, 1], [first ? uvb[0] : mid, uvb[1], first ? mid : uvb[2], uvb[3]]);
+      B.misc.face([mx - N[0] * 0.03, my + 0.62, mz - N[2] * 0.03], [-N[0], 0, -N[2]], [sgn * ux, sgn * uy, sgn * uz], [0, 0.46, 0], [0.08, 0.08, 0.09]);
+      B.metal.box(a[0], a[1] + 0.56, a[2], h[0], h[1], 0.06, 1.16, 0.06, [0.55, 0.57, 0.6]);
+      this.addObstacle(s, sgn * d0, 0.5);
+      const n = 2 + (r() < 0.75 ? 1 : 0) + (r() < 0.45 ? 1 : 0);
+      for (let k = 0; k < n; k++) {
+        const d = d0 + 0.7 + r() * 4.2, jit = r() * STEP, q = g(i, d), hh = 1.55 + r() * 0.35, c = 0.7 + r() * 0.4;
+        B.crowd.addUV(q[0] + tx * jit, q[1] - 0.03, q[2] + tz * jit, hh * 0.5, hh, TX.crowdUV((r() * TX.CROWD_N) | 0), [c, c, c], r() * 3.14, 2, 1.6 + r());
+      }
+      // covered grandstand beside the start straight
+      if (!def.city && sgn > 0 && s >= START_S + 58 && s < START_S + 130) {
+        const base = P[i * 3 + 1], cx = P[i * 3] + tx * STEP / 2, cz = P[i * 3 + 2] + tz * STEP / 2, conc = [0.4, 0.4, 0.42];
+        for (let k = 0; k < 5; k++) {
+          const d = 15.4 + k * 1.5, top = 0.75 + k * 0.75;
+          B.misc.box(cx + h[0] * d, base + (top - 2.5) / 2, cz + h[1] * d, h[0], h[1], 1.5, top + 2.5, STEP + 0.04, conc);
+          for (let m = 0; m < 4; m++) {
+            const jit = (r() - 0.5) * STEP, dd = d + (r() - 0.5) * 0.7, hh = 1.5 + r() * 0.3, c = 0.7 + r() * 0.4;
+            B.crowd.addUV(cx + h[0] * dd + tx * jit, base + top - 0.03, cz + h[1] * dd + tz * jit, hh * 0.5, hh, TX.crowdUV((r() * TX.CROWD_N) | 0), [c, c, c], r() * 3.14, 2, 1.6 + r());
+          }
+        }
+        B.misc.box(cx + h[0] * 19.3, base + 7.6, cz + h[1] * 19.3, h[0], h[1], 10.2, 0.35, STEP + 0.04, [0.62, 0.08, 0.06], false);
+        B.misc.box(cx + h[0] * 14.3, base + 7.2, cz + h[1] * 14.3, h[0], h[1], 0.2, 0.9, STEP + 0.04, [0.9, 0.9, 0.88]);
+        B.misc.box(cx + h[0] * 23.3, base + 2.5, cz + h[1] * 23.3, h[0], h[1], 0.25, 10.2, STEP + 0.04, [0.26, 0.27, 0.3]);
+        if (i % 4 === 0) B.metal.box(cx + h[0] * 14.6, base + 3.6, cz + h[1] * 14.6, h[0], h[1], 0.16, 8, 0.16, [0.5, 0.52, 0.55]);
+      }
+    }
+  }
+
+  // Painted grid slots, start line and the five-light start gantry.
+  _startGrid(grp, B) {
+    const t = this.track, o = {}, W = [0.9, 0.9, 0.88];
+    const at = (s, x, dy) => { t.sample(s, o); return [o.x + o.rx * x, o.y + o.ry * x + dy, o.z + o.rz * x]; };
+    for (let idx = 0; idx < 10; idx++) {
+      const s = START_S + (9 - idx) * 4.6, x = idx % 2 ? 1.9 : -1.9;
+      const c = at(s + 1.25, x, 0.012), R = [o.rx, o.ry, o.rz], Tn = [o.tx, o.ty, o.tz], U = [o.ux, o.uy, o.uz];
+      B.paint.face(c, U, mul3(R, 0.6), mul3(Tn, 0.06), W);
+      for (const sd of [-1, 1]) { const q = at(s + 0.85, x + sd * 0.57, 0.012); B.paint.face(q, U, mul3(R, 0.05), mul3(Tn, 0.4), W); }
+    }
+    this._checker(START_S + 44.4, B.decal);
+    // start lights hang under the gantry, facing the grid
+    t.sample(START_S + 45, o);
+    const hx = -o.tz, hz = o.tx, hl = Math.hypot(hx, hz), rx = hx / hl, rz = hz / hl, cx = o.x - o.tx * 0.5, cy = o.y + 5.55, cz = o.z - o.tz * 0.5;
+    B.misc.box(cx, cy, cz, rx, rz, 3.5, 0.82, 0.28, [0.015, 0.015, 0.018], false);
+    const geo = this._own(new THREE.CircleGeometry(0.24, 20));
+    for (let k = 0; k < 5; k++) {
+      const m = this._own(new THREE.MeshBasicMaterial({ color: 0x1a0303 })), mesh = new THREE.Mesh(geo, m);
+      mesh.position.set(cx + rx * (k - 2) * 0.64 - o.tx * 0.16, cy, cz + rz * (k - 2) * 0.64 - o.tz * 0.16);
+      mesh.lookAt(mesh.position.x - o.tx, mesh.position.y, mesh.position.z - o.tz);
+      grp.add(mesh); this.startLights.push(m);
+    }
+  }
+
+  _checker(s, decal) {
+    const t = this.track, o = {}, uvr = TX.SIGN_UV.checker, uv = [uvr[0] / 1024, 1 - (uvr[1] + uvr[3]) / 1024, (uvr[0] + uvr[2]) / 1024, 1 - uvr[1] / 1024];
+    t.sample(s, o);
+    for (const sd of [-1, 1]) {
+      const x = sd * RH / 2;
+      decal.face([o.x + o.rx * x, o.y + o.ry * x + 0.015, o.z + o.rz * x], [o.ux, o.uy, o.uz], [o.rx * RH / 2, o.ry * RH / 2, o.rz * RH / 2], [o.tx * 0.9, o.ty * 0.9, o.tz * 0.9], [1, 1, 1], uv);
+    }
+  }
+
+  _finishLine(i0, i1, decal) {
+    const f = this.track.finish;
+    if (f >= i0 * STEP && f < i1 * STEP) this._checker(f, decal);
+  }
+
+  // Lights 0..n-1 on, the rest dark.
+  setStartLights(n) {
+    this.startLights.forEach((m, k) => { if (k < n) m.color.setRGB(9, 0.35, 0.15); else m.color.setRGB(0.09, 0.012, 0.012); });
   }
 
   _cityRow(i, B) {
