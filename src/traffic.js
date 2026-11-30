@@ -20,7 +20,7 @@ export class Traffic {
       const n = (dir > 0 ? d.same : d.onc) + 1, pool = [];
       for (let i = 0; i < n; i++) {
         const type = rnd() < 0.13 ? 'truck' : CAR_KINDS[(rnd() * (CAR_KINDS.length - 1)) | 0];
-        const m = makeCar(type, (rnd() * 10) | 0, game.def.night);
+        const m = makeCar(type, (rnd() * 10) | 0, game.def.night, !!game.def.wet);
         m.root.visible = false; game.scene.add(m.root);
         const c = { model: m, active: false, s: 0, x: 0, v: 0, dir, halfL: m.halfL, halfW: m.halfW, missed: false, slot: null, wob: rnd() * 9, seen: 0 };
         pool.push(c); this.cars.push(c);

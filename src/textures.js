@@ -95,76 +95,189 @@ export function wetRoughness() {
   return tex(c, { linear: true, aniso: 8 });
 }
 
-// Asphalt with wear, cracks, tar patches and painted lane lines.
-// One tile spans the full paved width (11 m) by 24 m of road.
-export function asphalt(seed, wet, size = 1024) {
-  const W = 1024, H = 1024, c = mk(size, size), g = c.getContext('2d'), r = mulberry32(seed);
-  g.scale(size / 1024, size / 1024);
-  g.fillStyle = wet ? '#232427' : '#4a4a4c';
-  g.fillRect(0, 0, W, H);
+// Asphalt for one 11 m x 24 m tile (u across the paved width, v along the road). Returns the colour map,
+// a roughness map (R = dry roughness, G = roughness when the road is wet) and, on High/Ultra, a normal
+// map derived from a painted height field. Layers, bottom to top: base and blotches, polished wheel paths and
+// a rubber line down each lane centre, tar patches, sealed cracks, braking rubber, paving seams, multi-scale
+// aggregate, a gravel crumble along both edges, then chipped, faded lane paint. In the wet the G channel
+// drops to a water film in the ruts and mirror-smooth puddles.
+// o: { normal: bool, rough: px, edge: [r,g,b] gravel colour (0-1) }
+export function asphaltSet(seed, wet, size = 1024, o = {}) {
+  const W = 1024, hi = !!o.normal, rs = o.rough || 512, hs = hi ? Math.min(1024, size) : 0;
+  const edgeC = (o.edge || [0.5, 0.46, 0.4]).map((v) => Math.round(clamp(v, 0, 1) * 255));
+  const r = mulberry32(seed), mW = W / 11;
+  const col = mk(size, size), g = col.getContext('2d');
+  const rc = mk(rs, rs), gr = rc.getContext('2d');
+  const hc = hs ? mk(hs, hs) : null, gh = hc ? hc.getContext('2d') : null;
+  g.scale(size / W, size / W); gr.scale(rs / W, rs / W);
+  if (gh) { gh.scale(hs / W, hs / W); gh.fillStyle = '#000'; gh.fillRect(0, 0, W, W); gh.globalCompositeOperation = 'lighter'; }
+  const RC = (dry, wv) => `rgb(${Math.round(dry * 255)},${Math.round(wv * 255)},0)`;
+  const MASK = { crack: 'rgb(255,0,0)', paint: 'rgb(0,255,0)', rut: 'rgb(0,0,255)' };
+  // run one drawing routine on the colour, roughness and height-mask canvases with their own styles
+  const draw = (colour, dry, wv, mask, fn) => {
+    g.fillStyle = g.strokeStyle = colour; fn(g);
+    gr.fillStyle = gr.strokeStyle = RC(dry, wv); fn(gr);
+    if (gh && mask) { gh.fillStyle = gh.strokeStyle = MASK[mask]; fn(gh); }
+  };
+  const bandX = [0.25 - 0.072, 0.25 + 0.072, 0.75 - 0.072, 0.75 + 0.072], centreX = [0.25, 0.75];
+
+  draw(wet ? '#232427' : '#4a4a4c', 0.9, 0.52, null, (c) => c.fillRect(0, 0, W, W));
   for (let i = 0; i < 90; i++) {
-    const x = r() * W, y = r() * H, rad = 40 + r() * 170, dark = r() < 0.55;
-    wrapDraw(W, H, x, y, rad, (X, Y) => {
-      const gr = g.createRadialGradient(X, Y, 0, X, Y, rad);
-      gr.addColorStop(0, dark ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.055)');
-      gr.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = gr; g.fillRect(X - rad, Y - rad, rad * 2, rad * 2);
+    const x = r() * W, y = r() * W, rad = 40 + r() * 170, dark = r() < 0.55;
+    wrapDraw(W, W, x, y, rad, (X, Y) => {
+      const gd = g.createRadialGradient(X, Y, 0, X, Y, rad);
+      gd.addColorStop(0, dark ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.055)'); gd.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gd; g.fillRect(X - rad, Y - rad, rad * 2, rad * 2);
     });
   }
-  // darkened wheel paths in each lane
-  for (const lc of [0.25, 0.75]) for (const off of [-0.072, 0.072]) {
-    const x = (lc + off) * W, gr = g.createLinearGradient(x - 56, 0, x + 56, 0);
-    gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.5, wet ? 'rgba(0,0,0,0.22)' : 'rgba(0,0,0,0.17)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = gr; g.fillRect(x - 56, 0, 112, H);
+  // polished wheel paths (cars) and the rubber/oil line down each lane centre (bikes)
+  const band = (c, x, half, a, rgb) => { const gd = c.createLinearGradient(x - half, 0, x + half, 0); gd.addColorStop(0, `rgba(${rgb},0)`); gd.addColorStop(0.5, `rgba(${rgb},${a})`); gd.addColorStop(1, `rgba(${rgb},0)`); c.fillStyle = gd; c.fillRect(x - half, 0, half * 2, W); };
+  for (const u of bandX) {
+    band(g, u * W, 56, wet ? 0.22 : 0.17, '0,0,0'); band(gr, u * W, 50, 0.95, `${Math.round(0.74 * 255)},${Math.round(0.2 * 255)},0`);
+    if (gh) band(gh, u * W, 50, 0.9, '0,0,255');
+  }
+  for (const u of centreX) {
+    band(g, u * W, 26, wet ? 0.3 : 0.24, '6,6,7'); band(gr, u * W, 24, 0.95, `${Math.round(0.66 * 255)},${Math.round(0.14 * 255)},0`);
+    if (gh) band(gh, u * W, 24, 0.9, '0,0,255');
+  }
+  // long, faint streaks inside the wheel paths
+  g.lineCap = 'round';
+  for (let i = 0; i < 160; i++) {
+    const u = (r() < 0.5 ? centreX : bandX)[(r() * (r() < 0.5 ? 2 : 4)) | 0] || 0.25, x = u * W + (r() - 0.5) * 70, y0 = r() * W, len = 60 + r() * 260;
+    g.strokeStyle = r() < 0.5 ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.025)'; g.lineWidth = 1 + r() * 2.2;
+    g.beginPath(); g.moveTo(x, y0); g.lineTo(x + (r() - 0.5) * 6, y0 + len); g.stroke();
   }
   // tar patches
   for (let i = 0; i < 5; i++) {
-    const w = 70 + r() * 160, h = 90 + r() * 260, x = 40 + r() * (W - w - 80), y = 20 + r() * (H - h - 40);
-    g.fillStyle = 'rgba(18,18,20,0.26)'; g.fillRect(x, y, w, h);
-    g.strokeStyle = 'rgba(8,8,9,0.5)'; g.lineWidth = 3; g.strokeRect(x, y, w, h);
+    const w = 70 + r() * 160, h = 90 + r() * 260, x = 40 + r() * (W - w - 80), y = 20 + r() * (W - h - 40);
+    draw('rgba(18,18,20,0.26)', 0.66, 0.34, null, (c) => c.fillRect(x, y, w, h));
+    draw('rgba(8,8,9,0.5)', 0.6, 0.3, 'crack', (c) => { c.lineWidth = 3; c.strokeRect(x, y, w, h); });
   }
-  // cracks and tar snakes
-  for (let i = 0; i < 18; i++) {
-    let x = r() * W, y = 30 + r() * (H - 300), a = Math.PI / 2 + (r() - 0.5) * 1.2;
-    g.strokeStyle = i % 3 ? 'rgba(12,12,13,0.7)' : 'rgba(6,6,7,0.85)'; g.lineWidth = i % 3 ? 1 + r() * 1.3 : 3 + r() * 2;
-    g.beginPath(); g.moveTo(x, y);
-    const n = 14 + (r() * 34 | 0);
-    for (let k = 0; k < n; k++) { a += (r() - 0.5) * 0.9; x += Math.cos(a) * 8; y += Math.sin(a) * 8; if (y > H - 12) break; g.lineTo(x, y); }
-    g.stroke();
+  // cracks sealed with tar: a dark glossy core inside a faint halo of old sealant
+  const cracks = [];
+  for (let i = 0; i < 22; i++) {
+    let x = r() * W, y = 30 + r() * (W - 300), a = Math.PI / 2 + (r() - 0.5) * 1.2; const pts = [[x, y]], n = 14 + (r() * 34 | 0);
+    for (let k = 0; k < n; k++) { a += (r() - 0.5) * 0.9; x += Math.cos(a) * 8; y += Math.sin(a) * 8; if (y > W - 12) break; pts.push([x, y]); }
+    cracks.push({ pts, sealed: i % 3 === 0, w: i % 3 ? 1 + r() * 1.3 : 3 + r() * 2 });
+  }
+  g.lineJoin = gr.lineJoin = 'round';
+  for (const k of cracks) {
+    const path = (c) => { c.beginPath(); c.moveTo(k.pts[0][0], k.pts[0][1]); for (let j = 1; j < k.pts.length; j++) c.lineTo(k.pts[j][0], k.pts[j][1]); c.stroke(); };
+    if (k.sealed) draw('rgba(30,30,32,0.35)', 0.58, 0.3, null, (c) => { c.lineWidth = k.w + 4; path(c); });
+    draw(k.sealed ? 'rgba(6,6,7,0.88)' : 'rgba(12,12,13,0.7)', k.sealed ? 0.48 : 0.9, k.sealed ? 0.22 : 0.5, 'crack', (c) => { c.lineWidth = k.w; path(c); });
   }
   // rubber laid down by braking tyres, and transverse paving seams
-  g.lineCap = 'round';
   for (let i = 0; i < 9; i++) {
-    const lane = r() < 0.5 ? 0.25 : 0.75, x = (lane + (r() - 0.5) * 0.2) * W, y0 = r() * H * 0.6, len = 120 + r() * 300, bend = (r() - 0.5) * 50;
+    const lane = r() < 0.5 ? 0.25 : 0.75, x = (lane + (r() - 0.5) * 0.2) * W, y0 = r() * W * 0.6, len = 120 + r() * 300, bend = (r() - 0.5) * 50;
     for (const off of [-9, 9]) {
-      g.strokeStyle = `rgba(8,8,9,${0.16 + r() * 0.16})`; g.lineWidth = 7 + r() * 4;
-      g.beginPath(); g.moveTo(x + off, y0); g.quadraticCurveTo(x + off + bend, y0 + len / 2, x + off + bend * 1.6, y0 + len); g.stroke();
+      const lw = 7 + r() * 4, al = 0.16 + r() * 0.16;
+      draw(`rgba(8,8,9,${al})`, 0.78, 0.2, 'rut', (c) => { c.lineWidth = lw; c.beginPath(); c.moveTo(x + off, y0); c.quadraticCurveTo(x + off + bend, y0 + len / 2, x + off + bend * 1.6, y0 + len); c.stroke(); });
     }
   }
-  for (const y of [H * 0.27, H * 0.77]) { g.strokeStyle = 'rgba(10,10,11,0.5)'; g.lineWidth = 2.2; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y + (r() - 0.5) * 6); g.stroke(); }
-  // aggregate speckle (per device pixel, so it stays crisp at any size)
-  const img = g.getImageData(0, 0, size, size), d = img.data;
-  for (let p = 0; p < d.length; p += 4) {
-    let n = (r() - 0.5) * 24; const q = r();
-    if (q < 0.03) n += 18 + r() * 34; else if (q < 0.06) n -= 20;
-    d[p] += n; d[p + 1] += n; d[p + 2] += n * 1.03;
+  for (const y of [W * 0.27, W * 0.77]) { const dy = (r() - 0.5) * 6; draw('rgba(10,10,11,0.5)', 0.8, 0.45, 'crack', (c) => { c.lineWidth = 2.2; c.beginPath(); c.moveTo(0, y); c.lineTo(W, y + dy); c.stroke(); }); }
+  // aggregate, coarse: loose stones standing proud of the binder (also bumps in the height field)
+  const stones = [];
+  for (let i = 0; i < 9000; i++) {
+    const x = r() * W, y = r() * W, rad = 0.8 + r() * r() * 2.2, v = r();
+    stones.push([x, y, rad, v]);
+    g.fillStyle = v < 0.5 ? `rgba(${150 + r() * 70 | 0},${150 + r() * 60 | 0},${150 + r() * 60 | 0},0.20)` : 'rgba(10,10,12,0.22)';
+    g.beginPath(); g.arc(x, y, rad, 0, 6.3); g.fill();
   }
-  g.putImageData(img, 0, 0);
-  // painted lines
-  const mW = W / 11;
-  const paint = (u, wm, color, y0, y1) => { g.fillStyle = color; g.fillRect(u * W - wm * mW / 2, y0, wm * mW, y1 - y0); };
-  const white = wet ? 'rgba(225,228,232,0.9)' : 'rgba(232,230,220,0.9)';
-  paint(0.42 / 11, 0.16, white, 0, H); paint(1 - 0.42 / 11, 0.16, white, 0, H);
-  const yel = wet ? 'rgba(235,190,50,0.92)' : 'rgba(238,186,44,0.93)';
-  const dash = H * 4 / 24;
-  paint(0.5, 0.16, yel, 0, dash); paint(0.5, 0.16, yel, H / 2, H / 2 + dash);
-  // wear on the paint
-  for (let i = 0; i < 7000; i++) {
-    const which = r(), u = which < 0.33 ? 0.42 / 11 : which < 0.66 ? 1 - 0.42 / 11 : 0.5;
-    const x = u * W + (r() - 0.5) * 0.2 * mW, y = r() * H;
-    g.fillStyle = `rgba(70,70,72,${0.25 + r() * 0.5})`; g.fillRect(x, y, 1 + r() * 2.5, 1 + r() * 5);
+  // fine aggregate (per device pixel, so it stays crisp at any size)
+  { const img = g.getImageData(0, 0, size, size), d = img.data;
+    for (let p = 0; p < d.length; p += 4) {
+      let n = (r() - 0.5) * 24; const q = r();
+      if (q < 0.03) n += 18 + r() * 34; else if (q < 0.06) n -= 20;
+      d[p] += n; d[p + 1] += n; d[p + 2] += n * 1.03;
+    }
+    g.putImageData(img, 0, 0); }
+  // gravel crumble along both edges: the surface frays into the shoulder instead of ending in a straight seam
+  { const ew = W * 0.045;
+    for (const side of [0, 1]) {
+      const x0 = side ? W - ew : 0, gd = g.createLinearGradient(side ? W : 0, 0, side ? W - ew : ew, 0);
+      gd.addColorStop(0, `rgba(${edgeC},0.78)`); gd.addColorStop(1, `rgba(${edgeC},0)`);
+      g.fillStyle = gd; g.fillRect(x0, 0, ew, W);
+      draw(`rgba(${edgeC},0.9)`, 0.98, 0.9, null, (c) => { const gd2 = c.createLinearGradient(side ? W : 0, 0, side ? W - ew : ew, 0); gd2.addColorStop(0, c === gr ? RC(0.98, 0.9) : `rgba(${edgeC},0.6)`); gd2.addColorStop(1, c === gr ? 'rgba(0,0,0,0)' : `rgba(${edgeC},0)`); c.fillStyle = gd2; c.fillRect(x0, 0, ew, W); });
+      for (let i = 0; i < 2600; i++) {
+        const f = r() * r(), x = side ? W - f * ew * 1.7 : f * ew * 1.7, y = r() * W, rad = 0.8 + r() * 2.4, v = (0.55 + r() * 0.5);
+        g.fillStyle = `rgba(${edgeC[0] * v | 0},${edgeC[1] * v | 0},${edgeC[2] * v | 0},${0.85 - f * 0.5})`; g.beginPath(); g.arc(x, y, rad, 0, 6.3); g.fill();
+        stones.push([x, y, rad * 1.2, 1]);
+      }
+    } }
+  // lane paint on its own layer so it can be chipped, scuffed and faded before it goes on the road
+  const pc = mk(size, size), pg = pc.getContext('2d'); pg.scale(size / W, size / W);
+  const paintLine = (u, wm, colour, y0, y1) => { pg.fillStyle = colour; pg.fillRect(u * W - wm * mW / 2, y0, wm * mW, y1 - y0); };
+  const white = wet ? 'rgba(225,228,232,0.9)' : 'rgba(232,230,220,0.9)', yel = wet ? 'rgba(235,190,50,0.92)' : 'rgba(238,186,44,0.93)', dash = W * 4 / 24;
+  paintLine(0.42 / 11, 0.16, white, 0, W); paintLine(1 - 0.42 / 11, 0.16, white, 0, W);
+  paintLine(0.5, 0.16, yel, 0, dash); paintLine(0.5, 0.16, yel, W / 2, W / 2 + dash);
+  { const pf = waveField(128, seed + 5, 34, 9, 0.9), pf2 = waveField(64, seed + 6, 22, 5, 0.7), img = pg.getImageData(0, 0, size, size), d = img.data, k = 128 / size, k2 = 64 / size;
+    const rr = mulberry32(seed + 77);
+    for (let y = 0; y < size; y++) { const sy = y * k, yy = sy | 0, fy = sy - yy, sy2 = (y * k2) | 0;
+      for (let x = 0; x < size; x++) { const p = (y * size + x) * 4; if (!d[p + 3]) continue;
+        const sx = x * k, xx = sx | 0, fx = sx - xx, a = pf[(yy & 127) * 128 + (xx & 127)], b = pf[(yy & 127) * 128 + ((xx + 1) & 127)], c2 = pf[((yy + 1) & 127) * 128 + (xx & 127)], d2 = pf[((yy + 1) & 127) * 128 + ((xx + 1) & 127)];
+        const n = (a * (1 - fx) + b * fx) * (1 - fy) + (c2 * (1 - fx) + d2 * fx) * fy, m = pf2[(sy2 & 63) * 64 + (((x * k2) | 0) & 63)];
+        // worn where the field is high, scuffed in streaks along the road, speckled everywhere
+        let wear = clamp((n - 0.5) * 3.2, 0, 1) * 0.85 + (m > 0.62 ? 0.25 : 0) + (rr() < 0.07 ? 0.7 : 0) + 0.12;
+        d[p + 3] = d[p + 3] * clamp(1 - wear, 0, 1);
+        const dirt = 1 - 0.28 * clamp((n - 0.35) * 2, 0, 1); d[p] *= dirt; d[p + 1] *= dirt; d[p + 2] *= dirt;
+      } }
+    pg.setTransform(1, 0, 0, 1, 0, 0); pg.putImageData(img, 0, 0); }
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(pc, 0, 0); g.restore();
+  // roughness and height masks of the surviving paint
+  { const pm = mk(size, size), pmg = pm.getContext('2d'); pmg.drawImage(pc, 0, 0);
+    pmg.globalCompositeOperation = 'source-in'; pmg.fillStyle = RC(0.62, 0.22); pmg.fillRect(0, 0, size, size);
+    gr.save(); gr.setTransform(1, 0, 0, 1, 0, 0); gr.drawImage(pm, 0, 0, rs, rs); gr.restore();
+    if (gh) { pmg.globalCompositeOperation = 'source-over'; pmg.clearRect(0, 0, size, size); pmg.drawImage(pc, 0, 0); pmg.globalCompositeOperation = 'source-in'; pmg.fillStyle = MASK.paint; pmg.fillRect(0, 0, size, size);
+      gh.save(); gh.setTransform(1, 0, 0, 1, 0, 0); gh.drawImage(pm, 0, 0, hs, hs); gh.restore(); } }
+  // puddles: low spots in the ruts hold water (wet roads only)
+  const PF = 128, pud = waveField(PF, seed + 31, 26, 5, 1.1), puddle = new Float32Array(PF * PF);
+  if (wet) {
+    const rut = (u) => { let m = 0; for (const c of bandX) m = Math.max(m, Math.exp(-(((u - c) / 0.04) ** 2))); for (const c of centreX) m = Math.max(m, Math.exp(-(((u - c) / 0.022) ** 2))); return m; };
+    const pcv = mk(PF, PF), pcg = pcv.getContext('2d'), pi = pcg.createImageData(PF, PF);
+    for (let y = 0; y < PF; y++) for (let x = 0; x < PF; x++) {
+      const v = pud[y * PF + x] + rut((x + 0.5) / PF) * 0.2, t = clamp((v - 0.6) / 0.1, 0, 1), s = t * t * (3 - 2 * t);
+      puddle[y * PF + x] = s; const q = (y * PF + x) * 4; pi.data[q + 3] = s * 80;
+    }
+    pcg.putImageData(pi, 0, 0);
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingQuality = 'high'; g.drawImage(pcv, 0, 0, size, size); g.restore();
   }
-  return tex(c, { aniso: 16 });
+  // paint wear specks on top of everything
+  g.fillStyle = 'rgba(70,70,72,0.5)';
+  for (let i = 0; i < 4000; i++) { const which = r(), u = which < 0.33 ? 0.42 / 11 : which < 0.66 ? 1 - 0.42 / 11 : 0.5; g.globalAlpha = 0.25 + r() * 0.5; g.fillRect(u * W + (r() - 0.5) * 0.2 * mW, r() * W, 1 + r() * 2.5, 1 + r() * 5); }
+  g.globalAlpha = 1;
+
+  // ---- roughness: noise, edges and puddles in the wet channel
+  { const img = gr.getImageData(0, 0, rs, rs), d = img.data, rr = mulberry32(seed + 9);
+    for (let y = 0; y < rs; y++) for (let x = 0; x < rs; x++) {
+      const p = (y * rs + x) * 4, u = x / rs, n = (rr() - 0.5) * 22;
+      let wv = d[p + 1];
+      if (wet) { const sx = (x / rs) * PF, sy = (y / rs) * PF, xx = sx | 0, yy = sy | 0, fx = sx - xx, fy = sy - yy;
+        const a = puddle[(yy % PF) * PF + (xx % PF)], b = puddle[(yy % PF) * PF + ((xx + 1) % PF)], c2 = puddle[((yy + 1) % PF) * PF + (xx % PF)], d2 = puddle[((yy + 1) % PF) * PF + ((xx + 1) % PF)];
+        const pu = (a * (1 - fx) + b * fx) * (1 - fy) + (c2 * (1 - fx) + d2 * fx) * fy; wv = wv + (0.035 * 255 - wv) * pu + n * 0.4; }
+      else wv = d[p] * 0.9;
+      d[p] = clamp(d[p] + n, 0, 255); d[p + 1] = clamp(wv, 0, 255); d[p + 2] = 0; d[p + 3] = 255; void u;
+    }
+    gr.setTransform(1, 0, 0, 1, 0, 0); gr.putImageData(img, 0, 0); }
+
+  const out = { map: tex(col, { aniso: 16 }), rough: tex(rc, { linear: true, aniso: 8 }), normal: null };
+  // ---- height field -> normal map (High and Ultra)
+  if (hi) {
+    const m = gh.getImageData(0, 0, hs, hs).data, hf = new Float32Array(hs * hs), rr = mulberry32(seed + 13), k = hs / W;
+    for (let i = 0; i < hf.length; i++) hf[i] = 0.5 + (rr() - 0.5) * 0.35;
+    for (const [x, y, rad, v] of stones) { const R = Math.max(1, Math.ceil(rad * k * 1.6)), cx = x * k, cy = y * k, h = v < 0.5 ? 0.28 : 0.12;
+      for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) { const q = ((Math.floor(cy) + dy + hs) % hs) * hs + ((Math.floor(cx) + dx + hs) % hs), d2 = (dx * dx + dy * dy) / (R * R); if (d2 < 1) hf[q] += h * (1 - d2); } }
+    for (let i = 0; i < hf.length; i++) {
+      const q = i * 4, crack = m[q] / 255, paint = m[q + 1] / 255, rut = m[q + 2] / 255;
+      let pu = 0;
+      if (wet) { const sx = ((i % hs) / hs) * PF, sy = (((i / hs) | 0) / hs) * PF, xx = sx | 0, yy = sy | 0, fx = sx - xx, fy = sy - yy;
+        pu = (puddle[(yy % PF) * PF + (xx % PF)] * (1 - fx) + puddle[(yy % PF) * PF + ((xx + 1) % PF)] * fx) * (1 - fy) + (puddle[((yy + 1) % PF) * PF + (xx % PF)] * (1 - fx) + puddle[((yy + 1) % PF) * PF + ((xx + 1) % PF)] * fx) * fy; }
+      let h = hf[i]; h = h + (0.5 - h) * Math.max(rut * 0.7, pu * 0.92);        // polished flat in the wheel paths, and under standing water
+      h = h + (0.52 - h) * paint * 0.75;                   // paint fills the texture
+      hf[i] = h - crack * 0.5;
+    }
+    out.normal = tex(normalFromHeight(boxBlurWrap(hf, hs, hs), hs, hs, 7), { linear: true, aniso: 8 });
+  }
+  return out;
 }
 
 // Neutral, near-white detail texture; hue comes from terrain vertex colours.
@@ -211,6 +324,80 @@ export function glowTexture() {
   gr.addColorStop(0.6, 'rgba(255,255,255,0.14)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = gr; g.fillRect(0, 0, S, S);
   return tex(c, { clamp: true });
+}
+
+
+// ---------------------------------------------------------------- vehicle materials
+// Pebbled leather: tileable cellular height (R) with a little roughness variation (G). Sampled triplanar in the rider shader.
+export function leatherPebble(size = 128) {
+  const r = mulberry32(2207), N = 14, pts = [];
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) pts.push([(i + 0.15 + r() * 0.7) / N, (j + 0.15 + r() * 0.7) / N]);
+  const c = mk(size, size), g = c.getContext('2d'), img = g.createImageData(size, size), d = img.data;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const px = x / size, py = y / size, gi = Math.floor(px * N), gj = Math.floor(py * N);
+    let f1 = 9, f2 = 9;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      const ci = (gi + di + N) % N, cj = (gj + dj + N) % N, p = pts[cj * N + ci];
+      const ux = ((gi + di) + (p[0] * N - ci)) / N - px, uy = ((gj + dj) + (p[1] * N - cj)) / N - py, dd = Math.hypot(ux, uy) * N;
+      if (dd < f1) { f2 = f1; f1 = dd; } else if (dd < f2) f2 = dd;
+    }
+    const crease = clamp((f2 - f1) / 0.42, 0, 1), dome = clamp(1 - f1 / 0.9, 0, 1);
+    const h = Math.pow(crease, 0.8) * 0.75 + dome * 0.25, i = (y * size + x) * 4;
+    d[i] = h * 255; d[i + 1] = (0.35 + 0.65 * crease) * 255; d[i + 2] = 128; d[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return tex(c, { linear: true, aniso: 4 });
+}
+
+// Wood grain for the bat: u runs round the handle, v along it, so the streaks follow the length.
+export function woodGrain() {
+  const W = 256, H = 256, c = mk(W, H), g = c.getContext('2d'), r = mulberry32(88);
+  g.fillStyle = '#b98a52'; g.fillRect(0, 0, W, H);
+  for (let x = 0; x < W; x++) {
+    const ring = 0.5 + 0.5 * Math.sin(x / W * 6.283 * 7 + Math.sin(x * 0.21) * 1.4), l = 38 + ring * 22 + (r() - 0.5) * 14;
+    g.fillStyle = `hsla(${28 + ring * 6},${48 + r() * 12}%,${l}%,${0.55})`; g.fillRect(x, 0, 1, H);
+  }
+  for (let i = 0; i < 420; i++) {            // pores and fine long fibres
+    const x = r() * W, y = r() * H, l = 6 + r() * 40;
+    g.strokeStyle = `rgba(${r() < 0.6 ? '50,28,10' : '230,190,130'},${0.1 + r() * 0.16})`; g.lineWidth = 0.6 + r() * 0.8;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 2, y + l); g.stroke();
+  }
+  for (let k = 0; k < 3; k++) {              // a few knots
+    const x = r() * W, y = r() * H, rr = 4 + r() * 6;
+    const gr = g.createRadialGradient(x, y, 0, x, y, rr * 2.4); gr.addColorStop(0, 'rgba(40,20,8,0.75)'); gr.addColorStop(0.5, 'rgba(70,38,16,0.35)'); gr.addColorStop(1, 'rgba(70,38,16,0)');
+    g.fillStyle = gr; g.fillRect(x - rr * 3, y - rr * 3, rr * 6, rr * 6);
+  }
+  for (let i = 0; i < 26; i++) {             // dents and scuffs from use
+    const x = r() * W, y = r() * H;
+    g.strokeStyle = `rgba(30,18,10,${0.2 + r() * 0.3})`; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 22, y + (r() - 0.5) * 8); g.stroke();
+  }
+  return tex(c, { aniso: 4 });
+}
+
+// Brushed, scratched steel. Layout for blades: u across the width (spine at 0, polished edge bevel at 1, a wavy temper
+// line near 0.76), v along the length with the streaks running that way. Chain links get (v, u) so the grain follows the wire.
+export function brushedSteel() {
+  const W = 128, H = 256, c = mk(W, H), g = c.getContext('2d'), r = mulberry32(131);
+  g.fillStyle = '#9a9ea6'; g.fillRect(0, 0, W, H);
+  for (let x = 0; x < W; x++) { const l = 50 + (r() - 0.5) * 26 + Math.sin(x * 0.7) * 3; g.fillStyle = `hsla(215,6%,${l}%,0.7)`; g.fillRect(x, 0, 1, H); }
+  for (let i = 0; i < 700; i++) {            // fine brushing
+    const x = r() * W, y = r() * H, l = 20 + r() * 110;
+    g.strokeStyle = `rgba(${r() < 0.5 ? '255,255,255' : '40,44,52'},${0.05 + r() * 0.1})`; g.lineWidth = 0.5 + r() * 0.7;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 0.8, y + l); g.stroke();
+  }
+  // darker spine with a ridge, temper line, polished edge
+  const sp = g.createLinearGradient(0, 0, W * 0.16, 0); sp.addColorStop(0, 'rgba(20,22,26,0.55)'); sp.addColorStop(1, 'rgba(20,22,26,0)'); g.fillStyle = sp; g.fillRect(0, 0, W * 0.16, H);
+  g.strokeStyle = 'rgba(235,240,250,0.55)'; g.lineWidth = 2.2; g.beginPath();
+  for (let y = 0; y <= H; y += 4) { const x = W * 0.76 + Math.sin(y * 0.19) * 3.2 + Math.sin(y * 0.071 + 1) * 4; if (y) g.lineTo(x, y); else g.moveTo(x, y); } g.stroke();
+  const ed = g.createLinearGradient(W * 0.86, 0, W, 0); ed.addColorStop(0, 'rgba(255,255,255,0)'); ed.addColorStop(0.55, 'rgba(250,252,255,0.65)'); ed.addColorStop(1, 'rgba(255,255,255,0.9)');
+  g.fillStyle = ed; g.fillRect(W * 0.86, 0, W * 0.14, H);
+  for (let i = 0; i < 60; i++) {             // deep scratches at odd angles, and a few nicks along the edge
+    const x = r() * W, y = r() * H, a = r() * 1.4 - 0.7, l = 8 + r() * 36;
+    g.strokeStyle = r() < 0.55 ? 'rgba(255,255,255,0.28)' : 'rgba(20,22,28,0.3)'; g.lineWidth = 0.6 + r() * 0.5;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.sin(a) * l, y + Math.cos(a) * l); g.stroke();
+  }
+  for (let i = 0; i < 6; i++) { const y = r() * H; g.fillStyle = 'rgba(30,32,36,0.8)'; g.fillRect(W - 3 - r() * 3, y, 6, 1 + r() * 3); }
+  return tex(c, { aniso: 4 });
 }
 
 export function blobShadow() {
