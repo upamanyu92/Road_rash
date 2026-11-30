@@ -62,7 +62,7 @@ jobs:
           "$BT/apksigner" verify --verbose --print-certs "$APK"
           "$BT/zipalign" -c 4 "$APK"
           "$BT/aapt2" dump badging "$APK" > badging.txt
-          grep -E "^(package|sdkVersion|targetSdkVersion|application-label|launchable-activity):" badging.txt
+          grep -E "^(package|sdkVersion|minSdkVersion|targetSdkVersion|application-label|launchable-activity):" badging.txt
           grep -q "^launchable-activity: name='io.github.upamanyu92.redlineriot.MainActivity'" badging.txt
           unzip -l "$APK" > files.txt
           for f in classes.dex resources.arsc AndroidManifest.xml assets/index.html; do
