@@ -9,6 +9,8 @@
     "test": "node tools/simtest.mjs 0 0 260"
   },
   "devDependencies": {
+    "@fontsource/rajdhani": "^5.3.0",
+    "@fontsource/teko": "^5.3.0",
     "esbuild": "^0.28.2",
     "three": "0.170.0"
   }

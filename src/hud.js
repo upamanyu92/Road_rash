@@ -24,6 +24,8 @@ export class Hud {
     click('optF', () => { try { const d = document; (d.fullscreenElement ? d.exitFullscreen() : $('app').requestFullscreen()).catch(() => {}); } catch (_) {} });
     click('resRetry', () => game.retry()); click('resMenu', () => game.toMenu()); click('resNext', () => game.nextRoute());
     click('pzResume', () => game.togglePause()); click('pzRestart', () => { game.togglePause(); game.retry(); }); click('pzQuit', () => { game.togglePause(); game.toMenu(); });
+    // the Android app is already full screen
+    if (/RedlineRiotApp/.test(navigator.userAgent)) $('optF').classList.add('hide');
     this.el.help.innerHTML = inp.isTouch
       ? 'Throttle is automatic — steer with the arrows, hold BRAKE to slow. PUNCH and KICK hit whoever is beside you.'
       : '<kbd>&larr;</kbd><kbd>&rarr;</kbd> steer &nbsp; <kbd>&uarr;</kbd> gas &nbsp; <kbd>&darr;</kbd> brake &nbsp; <kbd>J</kbd> punch &nbsp; <kbd>K</kbd> kick &nbsp; <kbd>Shift</kbd> nitro &nbsp; <kbd>C</kbd> camera &nbsp; <kbd>P</kbd> pause &nbsp; <kbd>Enter</kbd> start';

@@ -25,7 +25,11 @@ GitHub Pages (Settings → Pages → deploy from the `main` branch root) with no
 - **Touch, keyboard and gamepad** controls. Phones get automatic throttle by default.
 
 Nothing is downloaded at run time. Geometry, textures, sky, weather, sound effects and the
-music loop are all generated in code when a route loads.
+music loop are all generated in code when a route loads, and the two UI typefaces are embedded
+in the page.
+
+**Android:** `android/` holds a wrapper app that packages the same file as an APK; see
+[android/README.md](android/README.md).
 
 ## Controls
 
@@ -73,6 +77,8 @@ src/audio.js               synthesised engine, effects and music
 src/hud.js, src/input.js   interface and controls
 src/config.js              routes, bikes, rival roster (tune the game here)
 tools/                     headless test scripts (need Chrome and Playwright)
+android/                   Android wrapper app and its build script
+licenses/                  licences of the bundled three.js and typefaces
 ```
 
 ## Building
@@ -93,3 +99,8 @@ result and any runtime errors. `tools/run.mjs` runs the scenario scripts in
 node tools/simtest.mjs 0 0 260                 # route 0, bike 0, up to 260 simulated seconds
 node tools/run.mjs tools/scenarios/crash.js 2
 ```
+
+## Licences of bundled work
+
+The built `index.html` includes [three.js](https://threejs.org) (MIT) and the Teko and
+Rajdhani typefaces (SIL Open Font License 1.1). Their licence texts are in `licenses/`.

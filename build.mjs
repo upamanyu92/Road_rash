@@ -1,4 +1,5 @@
-// Bundles src/ into one self-contained index.html (no server or CDN needed).
+// Bundles src/ into one self-contained index.html: game code, three.js and
+// the two UI typefaces are all inlined, so it runs with no server or network.
 import { build } from 'esbuild';
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -8,6 +9,15 @@ const out = await build({
   target: ['es2020'], legalComments: 'none', logLevel: 'warning',
 });
 const js = out.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
-const html = readFileSync('src/index.template.html', 'utf8').replace('/*__BUNDLE__*/', () => js);
+
+const face = (family, pkg, weight) => {
+  const b64 = readFileSync(`node_modules/@fontsource/${pkg}/files/${pkg}-latin-${weight}-normal.woff2`).toString('base64');
+  return `@font-face{font-family:'${family}';font-style:normal;font-weight:${weight};font-display:swap;src:url(data:font/woff2;base64,${b64}) format('woff2')}`;
+};
+const fonts = [500, 600, 700].flatMap((w) => [face('Teko', 'teko', w), face('Rajdhani', 'rajdhani', w)]).join('\n');
+
+const html = readFileSync('src/index.template.html', 'utf8')
+  .replace('/*__FONTS__*/', () => fonts)
+  .replace('/*__BUNDLE__*/', () => js);
 writeFileSync('index.html', html);
 console.log(`index.html  ${(html.length / 1024).toFixed(0)} KB`);
