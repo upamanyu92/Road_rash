@@ -77,6 +77,33 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 #tGas.on{background:rgba(60,200,110,.7)!important}
 #touch.auto #tGas{display:none}
 
+/* ---------- customised touch controls ---------- */
+#ctlDim{position:absolute;inset:0;background:rgba(0,0,0,.5);pointer-events:none}
+#touch.auto:not(.edit) #tGas{display:none}
+#touch.custom button{position:absolute;background:linear-gradient(var(--bgc),var(--bgc)),rgba(14,14,18,.42)!important;border-color:var(--bd)!important;color:var(--tx)!important;box-shadow:var(--bs);padding:0;touch-action:none}
+#touch.custom button.on{background:linear-gradient(var(--bgon),var(--bgon)),rgba(14,14,18,.42)!important;box-shadow:var(--bson)}
+#touch.custom .tl,#touch.custom .tr{position:static;display:block}
+#touch.fx-breathe button:not(.on){animation:cbreathe 2.4s ease-in-out infinite}
+@keyframes cbreathe{0%,100%{box-shadow:var(--bs)}50%{box-shadow:var(--bshi)}}
+#touch.fx-flash button.on{filter:brightness(1.5)}
+#touch.fx-ripple button.on::after{content:"";position:absolute;inset:-3px;border-radius:inherit;border:2px solid var(--bd);animation:crip .55s ease-out forwards;pointer-events:none}
+@keyframes crip{from{opacity:.9;transform:scale(1)}to{opacity:0;transform:scale(1.55)}}
+#touch.edit button{outline:2px dashed rgba(255,255,255,.55);outline-offset:3px;cursor:grab}
+#touch.edit button.sel{outline:2px solid #ffb020}
+#ctlEd{position:absolute;left:0;right:0;top:0;display:flex;justify-content:center;pointer-events:none;padding-top:max(6px,env(safe-area-inset-top))}
+#cePanel{pointer-events:auto;width:min(640px,94vw);max-height:60vh;overflow:auto;background:rgba(14,14,18,.93);border:1px solid var(--line);border-radius:12px;padding:8px 14px 10px;font-size:12px;letter-spacing:.1em;font-weight:700;color:var(--dim)}
+#cePanel.fold .ceBody{display:none}
+.ceHead{display:flex;align-items:center;gap:10px}.ceHead b{font-family:var(--disp);font-size:22px;letter-spacing:.06em;color:var(--amber);font-weight:600;white-space:nowrap}
+.ceHead span{flex:1;font-weight:500;letter-spacing:.02em;font-size:11px;min-width:0}
+.ceHead button,.ceBtns button{background:var(--glass);border:1px solid var(--line);border-radius:7px;padding:7px 10px 6px;font-size:11px;letter-spacing:.08em;font-weight:700;color:#fff;white-space:nowrap}
+.ceBody{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;margin-top:6px}
+.ceBody label{display:flex;align-items:center;gap:8px}.ceBody label input{flex:1;min-width:0;accent-color:#ff4a1f;touch-action:pan-y}
+.ceRow{grid-column:1/-1;display:flex;align-items:center;gap:10px}.ceRow>div{display:flex;gap:6px;flex-wrap:wrap}
+#ceSw button{width:26px;height:26px;border-radius:50%;border:2px solid #fff4;padding:0}#ceSw button.on{border-color:#fff;box-shadow:0 0 0 2px #ffb020}
+#ceFx button{background:var(--glass);border:1px solid var(--line);border-radius:7px;padding:6px 9px 5px;font-size:11px;letter-spacing:.08em;font-weight:700;color:var(--dim)}#ceFx button.on,#ceAll.on{border-color:var(--acc);color:#fff;background:rgba(255,74,31,.28)}
+.ceBtns{display:flex;gap:8px;margin-top:8px;justify-content:flex-end}.ceBtns .primary{font-size:18px;padding:6px 22px 3px;box-shadow:none;border-radius:8px}
+@media (max-width:560px){.ceBody{grid-template-columns:1fr}.ceHead span{display:none}}
+
 /* ---------- menu ---------- */
 .ovl{position:absolute;inset:0;display:flex;flex-direction:column}
 #menu{overflow-y:auto;touch-action:pan-y;justify-content:space-between;background:linear-gradient(180deg,rgba(0,0,0,.55) 0,rgba(0,0,0,0) 26%,rgba(0,0,0,0) 44%,rgba(0,0,0,.82) 78%)}
@@ -225,9 +252,25 @@ input.txt:focus{border-color:var(--acc)}
     <div id="count"></div>
   </div>
 
+  <div id="ctlDim" class="hide"></div>
   <div id="touch" class="hide">
     <div class="tl"><button id="tLeft" aria-label="Steer left">&#9664;</button><button id="tRight" aria-label="Steer right">&#9654;</button></div>
     <div class="tr"><button id="tNitro">N&#8322;O</button><button id="tKick">KICK</button><button id="tPunch">PUNCH</button><button id="tBrake">BRAKE</button><button id="tGas">GAS</button></div>
+  </div>
+
+  <div id="ctlEd" class="hide">
+    <div id="cePanel">
+      <div class="ceHead"><b id="ceName">GAS</b><span>drag a button to move it, tap it to edit it</span><button id="ceFold">HIDE OPTIONS</button></div>
+      <div class="ceBody">
+        <label>SIZE<input id="ceSize" type="range" min="60" max="180"></label>
+        <label>OPACITY<input id="ceOp" type="range" min="20" max="100"></label>
+        <label>SHADOW<input id="ceSh" type="range" min="0" max="100"></label>
+        <label>GLOW<input id="ceGl" type="range" min="0" max="100"></label>
+        <div class="ceRow"><span>COLOUR</span><div id="ceSw"></div></div>
+        <div class="ceRow"><span>EFFECT</span><div id="ceFx"></div></div>
+      </div>
+      <div class="ceBtns"><button id="ceAll">EDIT ALL</button><button id="ceReset">RESET</button><button id="ceDone" class="primary">DONE</button></div>
+    </div>
   </div>
 
   <div id="menu" class="ovl hide">
@@ -240,7 +283,7 @@ input.txt:focus{border-color:var(--acc)}
       <div><h3>BIKE</h3><div id="bikeList" class="cards"></div></div>
       <div><h3>WEAPON</h3><div id="weaponList" class="cards"></div></div>
       <div class="actions">
-        <div class="opts"><button id="optMP" class="mp">MULTIPLAYER</button><button id="optQ"></button><button id="optS"></button><button id="optM"></button><button id="optA"></button><button id="optF">FULLSCREEN</button></div>
+        <div class="opts"><button id="optMP" class="mp">MULTIPLAYER</button><button id="optQ"></button><button id="optS"></button><button id="optM"></button><button id="optA"></button><button id="optC">CONTROLS</button><button id="optF">FULLSCREEN</button></div>
         <button id="btnStart" class="primary">START RACE</button>
       </div>
       <div class="help" id="help"></div>
@@ -256,7 +299,7 @@ input.txt:focus{border-color:var(--acc)}
 
   <div id="pause" class="ovl hide"><div class="sheet">
     <div class="rh">PAUSED</div><div class="rsub" id="pauseSub"></div>
-    <div class="rbtn"><button id="pzQuit">QUIT</button><button id="pzRestart">RESTART</button><button id="pzResume" class="primary">RESUME</button></div>
+    <div class="rbtn"><button id="pzCtl">CONTROLS</button><button id="pzQuit">QUIT</button><button id="pzRestart">RESTART</button><button id="pzResume" class="primary">RESUME</button></div>
   </div></div>
 
   <div id="lobby" class="ovl hide"><div class="sheet">
