@@ -43,7 +43,9 @@ the [privacy policy](docs/privacy.html) and a playable copy at `docs/play/` (ref
   steering gets heavier the faster you go, the rider hangs off the inside, and tucking in
   behind another bike gives a slipstream tow.
 - **Touch, keyboard and gamepad** controls. Phones get a GAS button; automatic throttle is an
-  option in the garage.
+  option in the garage. **CONTROLS** (garage or pause menu) opens a customiser: drag any touch
+  button where you want it, and set size, colour, opacity, shadow, glow and a press effect
+  (steady, breathe, flash, ripple), per button or for all. It is saved with your progress.
 
 Nothing is downloaded at run time. Geometry, textures, sky, weather, sound effects and the
 music loop are all generated in code when a route loads, and the two UI typefaces are embedded

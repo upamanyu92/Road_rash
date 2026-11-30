@@ -13,6 +13,7 @@ import { Traffic } from './traffic.js';
 import { setNight } from './models.js';
 import { Grass } from './grass.js';
 import { Session, makeTransport } from './net.js';
+import { cleanCtl } from './controls.js';
 
 const QUALITY = {
   low: { post: false, shadow: 0, pr: 1.0, msaa: 0, blurTaps: 1, cloudOct: 3, particles: 240, rain: 900, view: 900, grass: 0, atlas: 1024, road: 1024 },
@@ -36,6 +37,7 @@ function loadSave() {
   d.cleared = clamp(d.cleared | 0, 0, TRACKS.length);
   if (!d.weapons || typeof d.weapons !== 'object') d.weapons = {};
   if (d.weapon && !d.weapons[d.weapon]) d.weapon = null;
+  d.ctl = cleanCtl(d.ctl);
   return d;
 }
 // leathers for the people in a multiplayer race, by seat

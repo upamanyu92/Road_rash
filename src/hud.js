@@ -1,6 +1,7 @@
 // DOM overlay: race HUD, garage menu, results and pause sheets.
 import { TRACKS, BIKES, WEAPONS, SHOP_WEAPONS, FIST, PERKS } from './config.js';
 import { hasBluetooth } from './net.js';
+import { Controls } from './controls.js';
 
 const $ = (id) => document.getElementById(id);
 const ORD = ['th', 'st', 'nd', 'rd'];
@@ -14,7 +15,7 @@ export class Hud {
     for (const id of ['hud', 'touch', 'menu', 'results', 'pause', 'loading', 'posN', 'posS', 'posT', 'progFill', 'progDots', 'progMe', 'distL', 'timeL', 'cashL',
       'hpFill', 'dmgFill', 'wpL', 'target', 'tName', 'tFill', 'rpmArc', 'spdN', 'gearL', 'nitroFill', 'cop', 'msg', 'count', 'wallet', 'trackList', 'bikeList',
       'lights', 'tower', 'draft', 'resClass', 'resSec', 'weaponList', 'nextPerk', 'resPerk', 'lobby', 'lobSub', 'lobName', 'lobList', 'lobClose', 'lobAlt', 'lobMain', 'notice', 'optMP',
-      'pzRestart', 'pzResume', 'pzQuit',
+      'pzRestart', 'pzResume', 'pzQuit', 'pzCtl', 'optC',
       'optQ', 'optS', 'optM', 'optA', 'optF', 'btnStart', 'help', 'resTitle', 'resSub', 'resRows', 'resRetry', 'resMenu', 'resNext', 'pauseSub', 'loadT']) this.el[id] = $(id);
     const inp = game.input, click = (id, fn) => $(id).addEventListener('click', (e) => { e.preventDefault(); game.audio.init(); game.audio.click(); fn(); });
     inp.bindButton($('tLeft'), 'left'); inp.bindButton($('tRight'), 'right'); inp.bindButton($('tBrake'), 'brake'); inp.bindButton($('tNitro'), 'nitro'); inp.bindButton($('tGas'), 'gas');
@@ -38,6 +39,7 @@ export class Hud {
     click('pzQuit', () => { if (game.mp) { this.show('pause', false); game.mpClose(); } else { game.togglePause(); game.toMenu(); } });
     // the Android app is already full screen
     if (/RedlineRiotApp/.test(navigator.userAgent)) $('optF').classList.add('hide');
+    this.ctl = new Controls(game);
     this.el.help.innerHTML = inp.isTouch
       ? 'Hold GAS to accelerate, steer with the arrows, BRAKE to slow. HIT swings your weapon (or your fist) at whoever is beside you; punch an armed rider bare-handed to snatch their weapon.'
       : '<kbd>&larr;</kbd><kbd>&rarr;</kbd> steer &nbsp; <kbd>&uarr;</kbd> gas &nbsp; <kbd>&darr;</kbd> brake &nbsp; <kbd>J</kbd> hit / weapon &nbsp; <kbd>K</kbd> kick &nbsp; <kbd>Shift</kbd> nitro &nbsp; <kbd>C</kbd> camera &nbsp; <kbd>P</kbd> pause &nbsp; <kbd>Enter</kbd> start';
