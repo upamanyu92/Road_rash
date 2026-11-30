@@ -4,8 +4,9 @@ A 3D motorcycle combat racing game that runs in any modern browser, on desktop a
 It is an original game in the spirit of the 1990s bike-brawling racers: ten riders, open roads
 with two-way traffic, fists, clubs and chains, and police who would like a word.
 
-**Play it:** open `index.html`. It is a single self-contained file, so it also works from
-GitHub Pages (Settings → Pages → deploy from the `main` branch root) with no build step.
+**Play it:** open `index.html`. It is a single self-contained file. GitHub Pages serves the
+`/docs` folder (Settings → Pages → *Deploy from a branch* → `main` → `/docs`): the landing page,
+the [privacy policy](docs/privacy.html) and a playable copy at `docs/play/` (refreshed by `npm run build`).
 
 ## What is in it
 
@@ -48,8 +49,9 @@ Nothing is downloaded at run time. Geometry, textures, sky, weather, sound effec
 music loop are all generated in code when a route loads, and the two UI typefaces are embedded
 in the page.
 
-**Android:** `android/` holds a wrapper app that packages the same file as an APK; see
-[android/README.md](android/README.md).
+**Android:** `android/` holds a wrapper app that packages the same file as an APK and as a Google Play
+App Bundle; see [android/README.md](android/README.md). `store/` holds the Play listing text, graphics,
+screenshots and Console answers; see [store/README.md](store/README.md).
 
 ## Controls
 

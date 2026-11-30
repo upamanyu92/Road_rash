@@ -1,7 +1,8 @@
-# Builds the Android APK with the SDK that GitHub's runners ship.
-# Run it by hand from the Actions tab, or push a tag like v1.1 to also get a
-# release with the APK attached. It never runs on its own for ordinary pushes.
-name: Android APK
+# Builds the Android APK (for sideloading) and the signed App Bundle (.aab, for
+# Google Play) with the SDK that GitHub's runners ship.
+# Run it by hand from the Actions tab, or push a tag like v1.3 to also get a
+# release with both attached. It never runs on its own for ordinary pushes.
+name: Android APK and AAB
 
 on:
   workflow_dispatch:
@@ -32,8 +33,8 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Make sure the Android 14 platform is installed
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" > /dev/null
+      - name: Make sure the Android 16 platform is installed
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" > /dev/null
 
       - name: Pick a signing key
         env:
@@ -45,7 +46,7 @@ jobs:
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             { echo "KS_ALIAS=$SECRET_ALIAS"; echo "KS_PASS=$SECRET_PASS"; } >> "$GITHUB_ENV"
           else
-            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: signing with a one-off key. A later build will not install over this one."
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: signing with a one-off key. Fine for a test install, but Google Play will not accept updates signed with it."
             keytool -genkeypair -keystore "$RUNNER_TEMP/release.jks" -alias sideload -keyalg RSA -keysize 2048 \
               -validity 10000 -storepass sideload -keypass sideload -dname "CN=Redline Riot sideload"
             { echo "KS_ALIAS=sideload"; echo "KS_PASS=sideload"; } >> "$GITHUB_ENV"
@@ -70,14 +71,35 @@ jobs:
           done
           ls -l "$APK"
 
+      - name: Build and sign the App Bundle
+        run: bash android/build-aab.sh
+
+      - name: Check the App Bundle
+        run: |
+          AAB=$(ls android/build/RedlineRiot-*.aab)
+          BT=android/build/bundletool-1.18.1.jar
+          java -jar "$BT" validate --bundle="$AAB"
+          java -jar "$BT" dump manifest --bundle="$AAB" > aab-manifest.txt
+          grep -E "uses-sdk|versionCode|versionName" aab-manifest.txt
+          grep -q 'minSdkVersion="24"' aab-manifest.txt || { echo "::error::minSdkVersion is not 24"; exit 1; }
+          grep -q 'targetSdkVersion="36"' aab-manifest.txt || { echo "::error::targetSdkVersion is not 36"; exit 1; }
+          jarsigner -verify "$AAB" | head -1
+          ls -l "$AAB"
+
       - uses: actions/upload-artifact@v4
         with:
           name: RedlineRiot-apk
           path: android/build/RedlineRiot-*.apk
           if-no-files-found: error
 
-      - name: Attach the APK to a release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RedlineRiot-aab
+          path: android/build/RedlineRiot-*.aab
+          if-no-files-found: error
+
+      - name: Attach the APK and AAB to a release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" android/build/RedlineRiot-*.apk --title "Redline Riot $GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" android/build/RedlineRiot-*.apk android/build/RedlineRiot-*.aab --title "Redline Riot $GITHUB_REF_NAME" --generate-notes

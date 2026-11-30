@@ -38,5 +38,8 @@ for (const [dpi, px] of [['mdpi', 48], ['hdpi', 72], ['xhdpi', 96], ['xxhdpi', 1
   await shot(legacy, px, `${res}/mipmap-${dpi}/ic_launcher.png`);
 }
 await shot(`<div style="display:flex;gap:24px;padding:24px;background:#888"><div style="width:216px;height:216px;border-radius:50%;overflow:hidden;position:relative">${svg(BG)}<div style="position:absolute;inset:0">${svg(FG)}</div></div><div style="width:192px;height:192px">${legacy}</div></div>`, 520, '/home/claude/shots/icon_preview.png').catch(() => {});
+// Play Console store icon: 512x512, opaque, full square (Play rounds it itself)
+mkdirSync('store/graphics', { recursive: true });
+await shot(svg(`${BG}<g transform="translate(216 216) scale(1.12) translate(-216 -236)">${FG}</g>`), 512, 'store/graphics/icon-512.png');
 await browser.close();
 console.log('icons written');

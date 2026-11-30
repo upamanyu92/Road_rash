@@ -1,7 +1,7 @@
 // Bundles src/ into one self-contained index.html: game code, three.js and
 // the two UI typefaces are all inlined, so it runs with no server or network.
 import { build } from 'esbuild';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 
 const dev = process.argv.includes('--dev');
 const out = await build({
@@ -21,3 +21,5 @@ const html = readFileSync('src/index.template.html', 'utf8')
   .replace('/*__BUNDLE__*/', () => js);
 writeFileSync('index.html', html);
 console.log(`index.html  ${(html.length / 1024).toFixed(0)} KB`);
+// GitHub Pages serves /docs, so keep a playable copy there (the release build only).
+if (!dev) { mkdirSync('docs/play', { recursive: true }); writeFileSync('docs/play/index.html', html); }

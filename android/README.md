@@ -40,18 +40,19 @@ Requires Android 7.0 (API 24) or later with an up-to-date Android System WebView
 
 `.github/workflows/android-apk.yml` builds the APK on a GitHub runner.
 
-- **Actions → Android APK → Run workflow** produces the APK as a downloadable
-  artifact of the run.
-- Pushing a tag such as `v1.2` also creates a release with the APK attached.
+- **Actions → Android APK and AAB → Run workflow** produces two downloadable artifacts: `RedlineRiot-apk`
+  (to sideload) and `RedlineRiot-aab` (the App Bundle to upload to Google Play).
+- Pushing a tag such as `v1.3` also creates a release with both attached.
 
-Signing: add the repository secrets `ANDROID_KEYSTORE_BASE64` (your keystore,
+Signing: **for Google Play you need your own upload key.** Run `android/make-keystore.sh`, keep the `.jks`
+safe, and add the three secrets it prints. Add the repository secrets `ANDROID_KEYSTORE_BASE64` (your keystore,
 base64-encoded), `ANDROID_KS_ALIAS` and `ANDROID_KS_PASS` to sign every build
 with your own key. Without them each run signs with a one-off key, which is fine
 for a first install, but a later build then will not install over it.
 
 ### On your machine
 
-With Node, a JDK and the Android SDK (platform 34 and any recent build-tools):
+With Node, a JDK and the Android SDK (platform 36 and any recent build-tools):
 
 ```
 npm ci && npm run build
@@ -70,3 +71,12 @@ src/.../MainActivity.java                   the WebView host
 res/                                        launcher icon (see tools/make-icons.mjs) and app name
 build-apk.sh                                the build
 ```
+
+For the Play bundle, the same environment with `android/build-aab.sh` writes `android/build/RedlineRiot-<version>.aab`
+(it downloads and checksum-checks bundletool 1.18.1 unless `BUNDLETOOL` points at a jar).
+
+## Google Play
+
+SDK levels: `minSdkVersion` 24 and `targetSdkVersion` 36 in `AndroidManifest.xml`. Play's automatic
+protection needs min SDK 24 or higher, and new apps and updates must target API 36 from 31 August 2026.
+The workflow fails if the bundle's manifest says anything else. Bump `versionCode` for every upload.
