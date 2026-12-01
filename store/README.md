@@ -11,7 +11,7 @@
 
 ## Checklist
 1. Create the upload key: `android/make-keystore.sh`, then add the three repository secrets it prints
-   (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KS_ALIAS`, `ANDROID_KS_PASS`). Back the `.jks` up outside the repo.
+   (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `ANDROID_KEYSTORE_PASSWORD`). Back the `.jks` up outside the repo.
 2. Run the workflow, download `RedlineRiot-aab`, upload it under *Production* (or a closed test track).
 3. Turn on GitHub Pages for `main` → `/docs` and open the privacy URL once to confirm it loads.
 4. Fill the store listing from `listing.md`, upload the graphics, answer the forms from `declarations.md`.
