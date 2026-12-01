@@ -40,12 +40,12 @@ FEELS LIKE RACE DAY
 Redline Riot contains cartoon-style combat violence, including weapons. Not for young children.
 ```
 
-## What's new – release 1.3 (versionCode 4) (245/500)
+## What's new (≤500 characters)
 ```
-• Google Play release.
-• Updated for Android 16 (API 36); runs on Android 7.0 and newer.
-• 24 levels with locked progression and perks, weapons you buy and snatch, a GAS button, more human-looking riders.
-• Bluetooth multiplayer for 2–4 players.
+• Sharper graphics: wetter, more realistic roads in the rain, detailed bikes, leather-clad riders, weapons and traffic, plus soft shadows under everything.
+• Customise your touch controls: move, resize, recolour and add glow.
+• 24 levels with locked progression and perks, weapons you buy and snatch, Bluetooth multiplayer for 2–4 players.
+• Updated for Android 16; runs on Android 7.0 and newer.
 ```
 
 ## Details
