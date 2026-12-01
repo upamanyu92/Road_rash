@@ -201,6 +201,10 @@ class Batch {
     const d = this.v(C[0] - U[0] + V[0], C[1] - U[1] + V[1], C[2] - U[2] + V[2], N[0], N[1], N[2], col, uv ? uv[0] : 0, uv ? uv[3] : 0);
     this.quad(a, b, c, d);
   }
+  // Flat soft contact-shadow quad on the ground: half-sizes (rx along (ax,az), rz across), lifted a hair above the surface.
+  ao(x, y, z, ax, az, rx, rz) {
+    this.face([x, y + 0.05, z], [0, 1, 0], [-az * rz, 0, ax * rz], [ax * rx, 0, az * rx], [1, 1, 1], [0, 0, 1, 1]);
+  }
   // Upright box whose local X axis is the horizontal unit vector (ax, az).
   box(cx, cy, cz, ax, az, sx, sy, sz, col, noBottom = true) {
     const X = [ax, 0, az], Y = [0, 1, 0], Z = [-az, 0, ax];
@@ -280,9 +284,12 @@ export class World {
     this.startLights = [];
     this._materials();
     this._tiles();
-    this.chunks = [];
+    this.chunks = []; this._ao = [];
     const nChunks = Math.ceil((track.n - 1) / ROWS);
     for (let c = 0; c < nChunks; c++) this.chunks.push(this._chunk(c));
+    // contact-shadow blobs: one mesh per few chunks instead of one per chunk, so the extra cost is a couple of draw calls
+    this.aoMeshes = [];
+    for (const a of this._ao) if (a && a.b.count) { const m = a.b.build(this.mat.ao, 0); m.renderOrder = 1; m.geometry.computeBoundingSphere(); this.group.add(m); this.aoMeshes.push({ m, s0: a.s0, s1: a.s1 }); }
     if (this.def.sea) this._water();
     if (this.def.city) this.walls.L = this.walls.R = RH;
     if (this.def.guard === 'L') this.walls.L = RH + 1.35;
@@ -290,17 +297,33 @@ export class World {
   }
 
   _own(x) { this.disposables.push(x); return x; }
+  _aoFor(ci) {
+    const k = (ci / 4) | 0;
+    if (!this._ao[k]) this._ao[k] = { b: new Batch(), s0: ci * ROWS * STEP, s1: 0 };
+    this._ao[k].s1 = Math.max(this._ao[k].s1, (ci + 1) * ROWS * STEP);
+    return this._ao[k].b;
+  }
   inZone(s) { for (const z of this.zones) if (s >= z[0] && s < z[1]) return true; return false; }
 
   _materials() {
     const d = this.def, own = (x) => this._own(x), M = this.mat = {};
-    const asph = own(TX.asphalt(d.seed, d.wet, this.q.road || 1024)), grain = own(TX.grainNormal(256, 3, 2.2, 1));
-    grain.repeat.set(6, 14);
-    M.road = own(new THREE.MeshStandardMaterial({ map: asph, normalMap: grain, normalScale: new THREE.Vector2(0.55, 0.55), roughness: d.wet ? 1 : 0.86, metalness: 0 }));
-    if (d.wet) {
-      const rm = own(TX.wetRoughness()); rm.repeat.set(0.5, 0.9);
-      M.road.roughnessMap = rm; M.road.envMapIntensity = 1.4; M.road.normalScale.set(0.1, 0.1);
-    }
+    // asphalt: colour + roughness on every tier; the baked height-derived normal map only on High/Ultra,
+    // where Low/Medium keep the cheap tiled grain normal
+    const hiQ = (this.q.road || 1024) >= 2048, pal0 = this.track.pal;
+    const set = TX.asphaltSet(d.seed, d.wet, this.q.road || 1024, { normal: hiQ, rough: hiQ ? 1024 : 512, edge: pal0.gravel });
+    own(set.map); own(set.rough);
+    let nrm = set.normal; if (nrm) own(nrm); else { nrm = own(TX.grainNormal(256, 3, 2.2, 1)); nrm.repeat.set(6, 14); }
+    M.road = own(new THREE.MeshStandardMaterial({ map: set.map, roughnessMap: set.rough, normalMap: nrm, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 1, metalness: 0 }));
+    if (d.wet) { M.road.envMapIntensity = 1.8; M.road.normalScale.set(hiQ ? 0.55 : 0.2, hiQ ? 0.55 : 0.2); }
+    // roughness map: R = dry, G = wet (water film in the ruts, mirror puddles). The wetness uniform follows the rain squalls.
+    this.wetU = { value: d.wet ? 0.85 : 0 };
+    M.road.onBeforeCompile = (sh) => {
+      sh.uniforms.uWet = this.wetU;
+      sh.fragmentShader = 'uniform float uWet;\n' + sh.fragmentShader.replace('#include <roughnessmap_fragment>',
+        `float roughnessFactor = roughness;
+         vec4 texelRoughness = texture2D(roughnessMap, vRoughnessMapUv);
+         roughnessFactor = mix(texelRoughness.r, texelRoughness.g, uWet);`);
+    };
     const kind = d.biome === 'forest' || d.biome === 'coast' ? 'grass' : d.biome === 'desert' ? 'sand' : 'concrete';
     const gd = own(TX.groundDetail(kind, d.seed + 9)), gn = own(TX.grainNormal(256, 11, 1.6, 2));
     gn.repeat.set(3, 3);
@@ -332,6 +355,8 @@ export class World {
     if (d.night) { M.sign.emissive = new THREE.Color(0.25, 0.25, 0.25); M.sign.emissiveMap = M.sign.map; }
     M.emissive = own(new THREE.MeshBasicMaterial({ vertexColors: true }));
     M.decal = own(new THREE.MeshStandardMaterial({ map: M.sign.map, roughness: 0.82, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    // soft ambient-occlusion blobs under trees, bales and stands (one extra batch per chunk, no lights, no shadow maps)
+    M.ao = own(new THREE.MeshBasicMaterial({ map: own(TX.blobShadow()), color: 0x000000, transparent: true, opacity: d.wet ? 0.5 : 0.62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
     M.paint = own(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     M.banner = own(new THREE.MeshStandardMaterial({ map: own(TX.bannerAtlas()), roughness: 0.7, metalness: 0 }));
     if (d.night) { M.banner.emissive = new THREE.Color(0.18, 0.18, 0.18); M.banner.emissiveMap = M.banner.map; }
@@ -402,7 +427,7 @@ export class World {
     const i0 = ci * ROWS, i1 = Math.min(t.n - 1, i0 + ROWS), grp = new THREE.Group();
     const road = new Batch(), sh = new Batch(), misc = new Batch(), metal = new Batch(), veg = new VegBatch(), sign = new Batch();
     const em = new Batch(), glow = new Batch(), bld = [new Batch(), new Batch()], neon = new Batch(), wires = [];
-    const crowd = new VegBatch(), banner = new Batch(), decal = new Batch(), paint = new Batch();
+    const crowd = new VegBatch(), banner = new Batch(), decal = new Batch(), paint = new Batch(), ao = this._aoFor(ci);
     const WHITE = [1, 1, 1];
     let zone = false;
     // world point on row i at lateral offset x (track right = +x), on the banked road plane
@@ -425,13 +450,16 @@ export class World {
           sh.v(e[0], e[1] + 0.16, e[2], 0, 1, 0, k2, e[0] / 4, e[2] / 4);
           sh.v(o[0], o[1], o[2], 0, 1, 0, k2, o[0] / 4, o[2] / 4);
         } else {
-          const o = gpt(i, sgn * SH), tc = t.terrainColor(o[0], o[2], o[1], 1, SH);
-          sh.v(e[0], e[1] - 0.01, e[2], u[0], u[1], u[2], gravel, e[0] / 9, e[2] / 9);
-          sh.v(o[0], o[1] - 0.04, o[2], 0, 1, 0, mix3(gravel, tc, 0.8), o[0] / 9, o[2] / 9);
+          // road edge -> scuffed gravel -> terrain, so the asphalt does not end in a straight seam
+          const o = gpt(i, sgn * SH), tc = t.terrainColor(o[0], o[2], o[1], 1, SH), md = [e[0] + (o[0] - e[0]) * 0.42, e[1] + (o[1] - e[1]) * 0.42 - 0.03, e[2] + (o[2] - e[2]) * 0.42];
+          const jt = 0.88 + (((i * 7919) % 13) / 13) * 0.2;
+          sh.v(e[0], e[1] - 0.01, e[2], u[0], u[1], u[2], mul3(gravel, 1.12), e[0] / 9, e[2] / 9);
+          sh.v(md[0], md[1], md[2], 0, 1, 0, mix3(mul3(gravel, 0.8 * jt), tc, 0.3), md[0] / 7, md[2] / 7);
+          sh.v(o[0], o[1] - 0.04, o[2], 0, 1, 0, mix3(gravel, tc, 0.85), o[0] / 9, o[2] / 9);
         }
       }
     }
-    const per = side ? 8 : 4;
+    const per = side ? 8 : 6;
     for (let k = 0; k < i1 - i0; k++) {
       const a = k * 2; road.idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
       const q = k * per, n = q + per;
@@ -440,7 +468,9 @@ export class World {
         sh.idx.push(q + 1, q, n, q + 1, n, n + 1, q + 3, q + 2, n + 2, q + 3, n + 2, n + 3);
         sh.idx.push(q + 4, q + 5, n + 4, q + 5, n + 5, n + 4, q + 6, q + 7, n + 6, q + 7, n + 7, n + 6);
       } else {
-        sh.idx.push(q + 1, q, n, q + 1, n, n + 1, q + 2, q + 3, n + 2, q + 3, n + 3, n + 2);
+        // left e,m,o = q..q+2 ; right e,m,o = q+3..q+5
+        sh.idx.push(q + 1, q, n, q + 1, n, n + 1, q + 2, q + 1, n + 1, q + 2, n + 1, n + 2);
+        sh.idx.push(q + 3, q + 4, n + 3, q + 4, n + 4, n + 3, q + 4, q + 5, n + 4, q + 5, n + 5, n + 4);
       }
     }
 
@@ -472,7 +502,7 @@ export class World {
       const cell = cells[(r() * cells.length) | 0], h = lerp(hRange[0], hRange[1], r()), k = 0.72 + r() * 0.38;
       veg.add(X, y - 0.12, Z, h * aspect, h, cell, [k, k * (0.94 + r() * 0.1), k * 0.95], r() * 3.14, trunk && d < 80 ? 3 : 2);
       // a real trunk for trees close to the road, so they hold up as you pass
-      if (trunk && d < 60) { const tr = h * 0.013 * (0.8 + r() * 0.5); misc.cyl(X, y - 0.4, Z, tr * 1.25, tr * 0.7, h * trunk + 0.4, mul3(BARK, 0.8 + r() * 0.5)); }
+      if (trunk && d < 60) { const tr = h * 0.013 * (0.8 + r() * 0.5); ao.ao(X, y - 0.08, Z, h2[0], h2[1], h * 0.2, h * 0.2); misc.cyl(X, y - 0.4, Z, tr * 1.25, tr * 0.7, h * trunk + 0.4, mul3(BARK, 0.8 + r() * 0.5)); }
       if (obstacle && d < 20) this.addObstacle(i * STEP + jit, d * sgn, obstacle);
     };
     const rockGeo = World.rocks();
@@ -491,7 +521,7 @@ export class World {
       const s = i * STEP, kappa = t.curv[i], h2 = hr(i);
       const seaSide = def.sea ? -1 : 0;
       zone = this.inZone(s);
-      this._raceRow(i, zone, { misc, metal, sign, crowd, banner, paint, wires, pt, gpt, hr });
+      this._raceRow(i, zone, { misc, metal, sign, crowd, banner, paint, ao, wires, pt, gpt, hr });
       for (const sgn of [-1, 1]) {
         if (def.biome === 'forest') {
           if (r() < 0.95) veget(i, sgn, 11, 150, [0, 1, 2, 3], [11, 20], 0.5, 2.0, 0.4, 0.42);
@@ -541,6 +571,7 @@ export class World {
         for (const o of [-1.7, 0, 1.7]) {
           const k = 0.85 + r() * 0.3;
           misc.box(q[0] + T[i * 3] * o, q[1] + 0.02, q[2] + T[i * 3 + 2] * o, h2[0], h2[1], 0.62, 0.56, 1.55, [0.62 * k, 0.48 * k, 0.2 * k]);
+          ao.ao(q[0] + T[i * 3] * o, q[1] - 0.02, q[2] + T[i * 3 + 2] * o, h2[0], h2[1], 0.75, 1.25);
         }
       }
 
@@ -651,6 +682,7 @@ export class World {
             B.crowd.addUV(cx + h[0] * dd + tx * jit, base + top - 0.03, cz + h[1] * dd + tz * jit, hh * 0.5, hh, TX.crowdUV((r() * TX.CROWD_N) | 0), [c, c, c], r() * 3.14, 2, 1.6 + r());
           }
         }
+        B.ao.ao(cx + h[0] * 19, base - 0.02, cz + h[1] * 19, h[0], h[1], 6.6, STEP * 0.62);
         B.misc.box(cx + h[0] * 19.3, base + 7.6, cz + h[1] * 19.3, h[0], h[1], 10.2, 0.35, STEP + 0.04, [0.62, 0.08, 0.06], false);
         B.misc.box(cx + h[0] * 14.3, base + 7.2, cz + h[1] * 14.3, h[0], h[1], 0.2, 0.9, STEP + 0.04, [0.9, 0.9, 0.88]);
         B.misc.box(cx + h[0] * 23.3, base + 2.5, cz + h[1] * 23.3, h[0], h[1], 0.25, 10.2, STEP + 0.04, [0.26, 0.27, 0.3]);
@@ -789,6 +821,7 @@ export class World {
   // Show only the chunks around the player; keep the sea centred on the camera.
   update(s, cam, dt, viewDist) {
     for (const c of this.chunks) c.grp.visible = c.s1 > s - 260 && c.s0 < s + viewDist;
+    for (const a of this.aoMeshes) a.m.visible = a.s1 > s - 260 && a.s0 < s + viewDist;
     if (this.water) {
       this.water.position.x = Math.round(cam.position.x / 18) * 18; this.water.position.z = Math.round(cam.position.z / 18) * 18;
       this.waterNormal.offset.x += dt * 0.012; this.waterNormal.offset.y += dt * 0.007;

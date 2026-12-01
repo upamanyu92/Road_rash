@@ -27,7 +27,7 @@ export class Biker {
     this.vmax = o.vmax; this.accel = o.accel; this.handling = o.handling || 1; this.aggr = o.aggr || 0;
     this.maxHealth = o.health || 100; this.armor = o.armor || 0; this.nitroCap = 1 + (o.nitroCap || 0);
     this.net = null; this.atkSeq = 0; this.headYaw = 0;
-    this.model = makeBiker(o, game.def.night);
+    this.model = makeBiker(o, game.def.night, !!game.def.wet);
     game.scene.add(this.model.root);
     this.weapon = null; this.setWeapon(o.weapon || null);
     this.reset(0, 0);
@@ -379,7 +379,10 @@ export class Biker {
     m.tilt.rotation.z = this.lean; m.tilt.position.y = riding ? 0 : Math.abs(Math.sin(this.lean)) * 0.2;
     this.wheel += this.v * dt / 0.31; m.rimF.rotation.x = this.wheel; m.rimR.rotation.x = this.wheel;
     m.blob.visible = this.air < 3; m.blob.material.opacity; m.blob.position.y = 0.03 - this.air;
-    if (this.isPlayer) { const b = this.braking ? 1 : 0.3; m.tailMat.color.setRGB((m.night ? 5 : 2.2) * b + 0.4, 0.06, 0.03); }
+    { // tail lamp: dim running light, flaring when the brake is on (every rider, not just the player)
+      m.brk = m.brk === undefined ? 0 : m.brk; m.brk += ((this.braking ? 1 : 0) - m.brk) * Math.min(1, dt * 18);
+      const b = 0.3 + 0.7 * m.brk; m.tailMat.color.setRGB((m.night ? 5.5 : 2.4) * b + 0.35, 0.06 + 0.1 * m.brk, 0.03 + 0.03 * m.brk);
+    }
     if (m.cop) {
       const on = Math.sin(time * 16) > 0, live = this.state === 'ride';
       m.cop.red.color.setRGB(on && live ? 9 : 0.3, 0, 0); m.cop.blue.color.setRGB(0, on || !live ? 0.02 : 0.6, on || !live ? 0.3 : 12);

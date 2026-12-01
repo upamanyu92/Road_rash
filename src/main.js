@@ -10,7 +10,7 @@ import { Input } from './input.js';
 import { Hud, ordinal, money } from './hud.js';
 import { Biker } from './bikers.js';
 import { Traffic } from './traffic.js';
-import { setNight } from './models.js';
+import { setNight, setGfx } from './models.js';
 import { Grass } from './grass.js';
 import { Session, makeTransport } from './net.js';
 import { cleanCtl } from './controls.js';
@@ -88,6 +88,7 @@ class Game {
   _applyQuality() {
     const name = this.qName === 'auto' ? (this.input.isTouch ? 'medium' : 'high') : this.qName;
     this.q = QUALITY[name];
+    setGfx(this.q);
     if (this.post) this.post.dispose();
     this.post = new PostFX(this.renderer, this.q);
     this.renderer.shadowMap.enabled = this.q.shadow > 0;
@@ -121,7 +122,7 @@ class Game {
     this.world = new World(this.track, { timeU: this.timeU, q: this.q }); scene.add(this.world.group);
     this.grass = null;
     if (this.q.grass && !def.city) { this.grass = new Grass(this.track, this.world.mat.veg.map, this.q.grass, this.timeU); scene.add(this.grass.mesh); }
-    setNight(!!def.night);
+    setNight(!!def.night, !!def.wet);
     const pal = this.track.pal.grass, gc = new THREE.Color(pal[0], pal[1], pal[2]).multiplyScalar(def.night ? 0.06 : 1.5);
     this.atmo = new Atmosphere(def, this.renderer, scene, this.q, gc);
     this.atmo.onThunder = () => this.audio.thunder();
@@ -746,6 +747,8 @@ class Game {
       const k = 0.55 + 0.45 * Math.sin(s / dy.period * 4.4 + d.seed * 1.7);
       this.atmo.rainMat.uniforms.uColor.value.setRGB(0.55 * k, 0.62 * k, 0.78 * k);
       if (this.post.enabled) this.post.u.uLens.value = k;
+      // the road's water film follows the squalls: sheeting in the downpour, drying between showers
+      if (this.world.wetU) this.world.wetU.value = Math.min(1, 0.55 + 0.5 * k);
     }
   }
 
