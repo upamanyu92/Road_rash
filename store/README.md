@@ -10,11 +10,15 @@
 | Privacy policy page | `docs/privacy.html` → https://upamanyu92.github.io/Road_rash/privacy.html |
 
 ## Checklist
-1. Create the upload key: `android/make-keystore.sh`, then add the three repository secrets it prints
-   (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KS_ALIAS`, `ANDROID_KS_PASS`). Back the `.jks` up outside the repo.
-2. Run the workflow, download `RedlineRiot-aab`, upload it under *Production* (or a closed test track).
-3. Turn on GitHub Pages for `main` → `/docs` and open the privacy URL once to confirm it loads.
-4. Fill the store listing from `listing.md`, upload the graphics, answer the forms from `declarations.md`.
+1. Signing: the repository already holds the upload key as `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`,
+   `ANDROID_KEY_PASSWORD` and `ANDROID_KEYSTORE_PASSWORD`. Keep a backup of the `.jks` outside the repo.
+2. Every merge to main builds, numbers (versionCode = 1000 + commit count, so it always rises) and signs the
+   bundle, then publishes a GitHub release with the `.aab` attached. Download it from the latest release
+   (or from Actions → *Android APK and AAB* → artifact `RedlineRiot-aab`) and upload it under *Production*
+   or a closed test track. Compare the signing certificate printed in the build log with Play Console.
+3. GitHub Pages serves `main` → `/docs`; open the privacy URL once to confirm it loads.
+4. Fill the store listing from `listing.md`, upload the graphics and screenshots, answer the forms from
+   `declarations.md`.
 
 Regenerate the images after any visual change:
 ```
