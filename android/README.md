@@ -49,8 +49,8 @@ Requires Android 7.0 (API 24) or later with an up-to-date Android System WebView
   `AndroidManifest.xml` are only used for local builds.
 
 Signing: **for Google Play you need your own upload key.** Run `android/make-keystore.sh`, keep the `.jks`
-safe, and add the three secrets it prints. Add the repository secrets `ANDROID_KEYSTORE_BASE64` (your keystore,
-base64-encoded), `ANDROID_KS_ALIAS` and `ANDROID_KS_PASS` to sign every build
+safe, and add the four secrets it prints: the repository secrets `ANDROID_KEYSTORE_BASE64` (your keystore,
+base64-encoded), `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` and `ANDROID_KEYSTORE_PASSWORD` to sign every build
 with your own key. Without them each run signs with a one-off key, which is fine
 for a first install, but a later build then will not install over it.
 

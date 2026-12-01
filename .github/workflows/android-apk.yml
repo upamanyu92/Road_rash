@@ -54,12 +54,18 @@ jobs:
       - name: Pick a signing key
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          SECRET_ALIAS: ${{ secrets.ANDROID_KS_ALIAS }}
-          SECRET_PASS: ${{ secrets.ANDROID_KS_PASS }}
+          SECRET_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SECRET_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          SECRET_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
+            for v in SECRET_ALIAS SECRET_KEY_PASS SECRET_STORE_PASS; do
+              [ -n "${!v}" ] || { echo "::error::ANDROID_KEYSTORE_BASE64 is set but a companion secret is empty (ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD, ANDROID_KEYSTORE_PASSWORD)"; exit 1; }
+            done
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            { echo "KS_ALIAS=$SECRET_ALIAS"; echo "KS_PASS=$SECRET_PASS"; } >> "$GITHUB_ENV"
+            # the keystore password and the key password can differ; the build scripts take both
+            { echo "KS_ALIAS=$SECRET_ALIAS"; echo "KS_PASS=$SECRET_STORE_PASS"; echo "KEY_PASS=$SECRET_KEY_PASS"; } >> "$GITHUB_ENV"
+            echo "Signing with the upload key from the repository secrets."
           else
             echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: signing with a one-off key. Fine for a test install, but Google Play will not accept updates signed with it."
             keytool -genkeypair -keystore "$RUNNER_TEMP/release.jks" -alias sideload -keyalg RSA -keysize 2048 \
@@ -99,6 +105,8 @@ jobs:
           grep -q 'minSdkVersion="24"' aab-manifest.txt || { echo "::error::minSdkVersion is not 24"; exit 1; }
           grep -q 'targetSdkVersion="36"' aab-manifest.txt || { echo "::error::targetSdkVersion is not 36"; exit 1; }
           jarsigner -verify "$AAB" | head -1
+          echo "Signing certificate of the bundle (this is the upload key Play Console will compare):"
+          keytool -printcert -jarfile "$AAB" | grep -E "Owner|SHA256|Valid"
           ls -l "$AAB"
 
       - uses: actions/upload-artifact@v4

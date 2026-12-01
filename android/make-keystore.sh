@@ -12,8 +12,9 @@ keytool -genkeypair -keystore "$OUT" -alias "$ALIAS" -keyalg RSA -keysize 2048 -
   -storepass "$PASS" -keypass "$PASS" -dname "CN=Redline Riot upload key, O=upamanyu92"
 echo
 echo "Created $OUT. Add these repository secrets:"
-echo "  ANDROID_KS_ALIAS            $ALIAS"
-echo "  ANDROID_KS_PASS             $PASS"
+echo "  ANDROID_KEY_ALIAS           $ALIAS"
+echo "  ANDROID_KEY_PASSWORD        $PASS"
+echo "  ANDROID_KEYSTORE_PASSWORD   $PASS"
 echo "  ANDROID_KEYSTORE_BASE64     (the output of:  base64 -w0 $OUT )"
 echo
 echo "Back up $OUT and the password now. In Play Console, let Google manage the app signing key;"
