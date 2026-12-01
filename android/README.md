@@ -42,7 +42,11 @@ Requires Android 7.0 (API 24) or later with an up-to-date Android System WebView
 
 - **Actions → Android APK and AAB → Run workflow** produces two downloadable artifacts: `RedlineRiot-apk`
   (to sideload) and `RedlineRiot-aab` (the App Bundle to upload to Google Play).
-- Pushing a tag such as `v1.3` also creates a release with both attached.
+- **Every merge to `main` is a new version.** The workflow numbers itself: `versionCode` is 1000 plus the
+  number of commits on `main`, `versionName` is `<android/VERSION>.<commit count>` (e.g. `1.3.57`). It builds
+  both files and publishes a GitHub release `v1.3.57` with them attached (marked pre-release when no upload key
+  is configured). Edit `android/VERSION` to start a new `major.minor`. The version numbers in
+  `AndroidManifest.xml` are only used for local builds.
 
 Signing: **for Google Play you need your own upload key.** Run `android/make-keystore.sh`, keep the `.jks`
 safe, and add the three secrets it prints. Add the repository secrets `ANDROID_KEYSTORE_BASE64` (your keystore,
@@ -79,4 +83,4 @@ For the Play bundle, the same environment with `android/build-aab.sh` writes `an
 
 SDK levels: `minSdkVersion` 24 and `targetSdkVersion` 36 in `AndroidManifest.xml`. Play's automatic
 protection needs min SDK 24 or higher, and new apps and updates must target API 36 from 31 August 2026.
-The workflow fails if the bundle's manifest says anything else. Bump `versionCode` for every upload.
+The workflow fails if the bundle's manifest says anything else. Play needs a higher `versionCode` for every upload; the workflow guarantees that.
