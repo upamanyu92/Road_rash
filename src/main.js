@@ -21,6 +21,13 @@ const QUALITY = {
   high: { post: true, shadow: 2048, pr: 1.5, msaa: 4, blurTaps: 8, cloudOct: 5, particles: 700, rain: 2600, view: 1500, grass: 14000, atlas: 2048, road: 2048 },
   ultra: { post: true, shadow: 4096, pr: 2.0, msaa: 4, blurTaps: 12, cloudOct: 5, particles: 900, rain: 3600, view: 1800, grass: 24000, atlas: 2048, road: 2048 },
 };
+// Phones are fill-rate bound (a 1.5x pixel ratio on a 3x display plus 4x MSAA, HDR targets, 8-tap blur and a 2048 shadow map
+// is several times the pixel work of a console-style mobile racer), so touch devices get a leaner copy of each tier.
+const MOBILE = {
+  medium: { pr: 1.0, msaa: 0, blurTaps: 3, shadow: 0, grass: 2500, view: 1000, rain: 1200, particles: 300 },
+  high: { pr: 1.0, msaa: 2, blurTaps: 4, shadow: 1024, grass: 5000, view: 1200, rain: 1600, particles: 420 },
+  ultra: { pr: 1.35, msaa: 2, blurTaps: 6, shadow: 2048, grass: 10000, view: 1500, rain: 2400, particles: 600 },
+};
 const Q_ORDER = ['auto', 'low', 'medium', 'high', 'ultra'];
 const SAVE_KEY = 'redline-riot-v1';
 
@@ -71,7 +78,7 @@ class Game {
     this.camPos = new THREE.Vector3(); this.camLook = new THREE.Vector3(); this.camSnap = true;
     this.timeU = { value: 0 }; this.time = 0; this.phase = 'boot'; this.paused = false;
     this.camMode = 0; this.camX = 0; this.orbit = 2.4; this.shakeAmt = 0; this.hitFx = 0; this.slowmo = 0; this.hitStop = 0; this.fov = 62; this.fade = 0;
-    this.dynScale = 1; this.ftAvg = 1 / 60; this.dynT = 0; this.bikers = [];
+    this.dynScale = 1; this.dynHold = 0; this.ftAvg = 1 / 60; this.dynT = 0; this.bikers = [];
     this._applyQuality();
     addEventListener('resize', () => this.resize());
     document.addEventListener('visibilitychange', () => {
@@ -87,7 +94,7 @@ class Game {
 
   _applyQuality() {
     const name = this.qName === 'auto' ? (this.input.isTouch ? 'medium' : 'high') : this.qName;
-    this.q = QUALITY[name];
+    this.q = this.input.isTouch && MOBILE[name] ? { ...QUALITY[name], ...MOBILE[name] } : QUALITY[name];
     setGfx(this.q);
     if (this.post) this.post.dispose();
     this.post = new PostFX(this.renderer, this.q);
@@ -796,10 +803,11 @@ class Game {
     this.post.render(this.scene, this.camera);
     // adaptive resolution keeps the frame rate up on slower GPUs
     this.ftAvg = lerp(this.ftAvg, rdt, 0.05); this.dynT += rdt;
-    if (this.dynT > 2.5 && this.phase === 'race' && !this.paused) {
+    if (this.dynT > 1.2 && this.phase === 'race' && !this.paused) {
       this.dynT = 0;
-      if (this.ftAvg > 1 / 40 && this.dynScale > 0.6) { this.dynScale -= 0.12; this.resize(); }
-      else if (this.ftAvg < 1 / 57 && this.dynScale < 1) { this.dynScale = Math.min(1, this.dynScale + 0.06); this.resize(); }
+      // react below ~52 fps, go as low as half resolution, and only climb back when there is clear headroom
+      if (this.ftAvg > 1 / 52 && this.dynScale > 0.5) { this.dynScale = Math.max(0.5, this.dynScale - (this.ftAvg > 1 / 35 ? 0.2 : 0.1)); this.resize(); this.dynHold = 6; }
+      else if (this.ftAvg < 1 / 62 && this.dynScale < 1 && --this.dynHold <= 0) { this.dynScale = Math.min(1, this.dynScale + 0.05); this.resize(); }
     }
   }
 }
