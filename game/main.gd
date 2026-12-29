@@ -58,6 +58,7 @@ var _dyn_hold := 0
 var _scale := 1.0
 var _ui_scale := 1.0
 var _focus := true
+var _guard := false                # edge swipes are being kept off the steering buttons
 var _start_lights: Array[MeshInstance3D] = []
 var _lights_n := 0
 var _autoplay := {}                # command line: see _args()
@@ -140,12 +141,16 @@ func _args() -> void:
 		save.cleared = maxi(save.cleared, int(_autoplay.level) - 1)
 		save.track = int(_autoplay.level) - 1
 	if _autoplay.has("quality"): save.quality = _autoplay.quality
+	if _autoplay.has("cam"): cam_mode = int(_autoplay.cam)
 	if not _autoplay.is_empty(): save.path = ""
 
 
 func version_code() -> String:
-	var v := FileAccess.get_file_as_string(VERSION_FILE).strip_edges() if FileAccess.file_exists(VERSION_FILE) else ""
-	return v.get_slice(" ", 1) if v.contains(" ") else "dev"
+	return FileAccess.get_file_as_string(VERSION_FILE).strip_edges().get_slice(" ", 1) if FileAccess.file_exists(VERSION_FILE) else "dev"
+
+
+func version_name() -> String:
+	return FileAccess.get_file_as_string(VERSION_FILE).strip_edges().get_slice(" ", 0) if FileAccess.file_exists(VERSION_FILE) else ProjectSettings.get_setting("application/config/version")
 
 
 # ----------------------------------------------------- screen and tiers
@@ -177,13 +182,13 @@ func _resized() -> void:
 
 func _apply_quality() -> void:
 	tier_name = Quality.resolve(save.quality)
-	tier = Quality.TIERS[tier_name].duplicate()
+	tier = Quality.tier(tier_name)
 	var vp := get_viewport()
 	vp.msaa_3d = {0: Viewport.MSAA_DISABLED, 2: Viewport.MSAA_2X, 4: Viewport.MSAA_4X}[tier.msaa]
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	vp.positional_shadow_atlas_size = 0
 	RenderingServer.directional_shadow_atlas_set_size(maxi(256, tier.shadow), true)
-	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW if tier.shadow >= 2048 else RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW)
+	RenderingServer.directional_soft_shadow_filter_set_quality(tier.shadow_soft)
 	_set_scale(tier.scale)
 	Engine.max_fps = tier.fps
 
@@ -211,6 +216,21 @@ func _adapt(dt: float) -> void:
 
 
 # -------------------------------------------------------------- loading
+var _lap_t := 0
+
+
+# Pipelines compiled so far, by the reason they were needed. "draw" ones happen in the middle of a frame: each is a hitch.
+static func _pipelines() -> Dictionary:
+	var r := RenderingServer
+	return {"canvas": r.get_rendering_info(r.RENDERING_INFO_PIPELINE_COMPILATIONS_CANVAS), "mesh": r.get_rendering_info(r.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH), "surface": r.get_rendering_info(r.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE),
+		"draw": r.get_rendering_info(r.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW), "special": r.get_rendering_info(r.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION)}
+
+
+func _lap(what: String) -> void:       # -- times=1 prints where loading time goes
+	if _autoplay.has("times"): print("%6d ms  +%5d  %s" % [Time.get_ticks_msec(), Time.get_ticks_msec() - _lap_t, what])
+	_lap_t = Time.get_ticks_msec()
+
+
 func load_level(i: int, then: Callable) -> void:
 	if _loading: return
 	_loading = true
@@ -222,8 +242,10 @@ func load_level(i: int, then: Callable) -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_tear_down()
+	_lap("start")
 	await World.textures(lab, def, tier)
 	lab.close()
+	_lap("textures: %d baked, %d from the cache" % [lab.baked, lab.loaded])
 	menus.loading(true, "BUILDING " + def.name.to_upper(), 0.3)
 	await get_tree().process_frame
 	ev = RaceFx.new(self)
@@ -238,14 +260,17 @@ func load_level(i: int, then: Callable) -> void:
 	sky.setup(def, tier)
 	sky.on_thunder = func() -> void: sound.shot("thunder", 0.9)
 	await get_tree().process_frame
+	_lap("race and sky")
 	world = World.new()
 	stage.add_child(world)
 	world.setup(race.track, tier, lab, race)
 	menus.loading(true, "", 0.45)
 	await get_tree().process_frame
+	_lap("world models")
 	cast = Cast.new()
 	stage.add_child(cast)
 	cast.setup(race, tier, world.mats, Cast.build_meshes(world.mats, tier.detail))
+	_lap("bikes, riders, cars")
 	puffs = Puffs.new()
 	stage.add_child(puffs)
 	puffs.setup(def, tier)
@@ -268,13 +293,17 @@ func load_level(i: int, then: Callable) -> void:
 	_stage_extras(def)
 	_make_start_lights()
 	if sel_weapon != "" and mp.is_empty(): race.player.set_weapon(sel_weapon)
+	_lap("effects")
 	await _stand_up(race.player.s)
-	menus.loading(true, "", 1.0)
+	_lap("scenery")
+	menus.loading(true, "WARMING UP THE GRAPHICS", 1.0)
+	await get_tree().process_frame
 	# draw a few frames behind the curtain so the pipelines are compiled before anyone is looking
 	stage.visible = true
 	_snap = true
 	ready_ = true
 	for k in 4: await get_tree().process_frame
+	_lap("first frames, pipelines %s" % _pipelines())
 	_loading = false
 	menus.loading(false)
 	then.call()
@@ -745,6 +774,9 @@ func _process(dt: float) -> void:
 		if _tower_t <= 0.0:
 			_tower_t = 0.5
 			menus.results_class(race.classification())
+	if touch.visible != _guard:
+		_guard = touch.visible
+		Thermal.guard_edges(_guard)
 	_adapt(dt)
 	_test_hooks(rdt)
 
@@ -980,6 +1012,8 @@ func _fast_forward(sec: float) -> void:
 		race.real_step(1.0 / 60.0, Bench.ride(race, race.player, pad.ctl))
 		race.player.health = race.player.max_health
 	if _autoplay.has("attack"): race.player_attack(_autoplay.attack == "kick")
+	hurt = 0.0
+	_shake = 0.0
 	cast.update(0.016, cam.position, false)
 	world.loading = true
 	await _stand_up(race.player.s)
@@ -1002,4 +1036,5 @@ func _grab(path: String, last: bool) -> void:
 	get_viewport().get_texture().get_image().save_png(path)
 	var vp := get_viewport().get_viewport_rid()
 	print("%s draws %d + shadow %d, prims %d, s %.0f v %.0f" % [path, RenderingServer.viewport_get_render_info(vp, 0, 2), RenderingServer.viewport_get_render_info(vp, 1, 2), RenderingServer.viewport_get_render_info(vp, 0, 1), race.player.s, race.player.v])
+	if _autoplay.has("times"): print("pipelines compiled: ", _pipelines())
 	if last: get_tree().quit()

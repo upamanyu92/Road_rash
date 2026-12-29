@@ -563,7 +563,7 @@ func settings() -> void:
 		var l := Kit.label(last, Kit.txt(false), 13, Kit.DIM)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		list.add_child(l)
-	list.add_child(Kit.label("Version %s (%s)" % [ProjectSettings.get_setting("application/config/version"), g.version_code()], Kit.txt(false), 12, Color(Kit.DIM, 0.4)))
+	list.add_child(Kit.label("Version %s (%s)" % [g.version_name(), g.version_code()], Kit.txt(false), 12, Color(Kit.DIM, 0.4)))
 	_buttons(v, [["CONTROLS", func() -> void: g.edit_controls()], ["DONE", func() -> void:
 		close()
 		garage(), true]])

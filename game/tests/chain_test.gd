@@ -8,7 +8,7 @@ func _run() -> void:
 		var def := Cfg.make_level(2)
 		var race := Race.new(def, SaveGame.new(""), 2, RaceEvents.new(), Rng.new(9))
 		var tier: Dictionary = Quality.TIERS[tn].duplicate()
-		var mats := {"solid": Mats.make("solid")}
+		var mats := {"solid": Mats.make("solid"), "rider": Mats.make("solid"), "blob": Mats.make("blob")}
 		var c := Cast.new()
 		root.add_child(c)
 		c.setup(race, tier, mats, Cast.build_meshes(mats, 0.3))

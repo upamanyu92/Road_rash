@@ -55,7 +55,7 @@ func setup(d: Dictionary, tier: Dictionary) -> void:
 	var w: int = tier.sky
 	var sky := Sky.new()
 	var m := ShaderMaterial.new()
-	m.shader = load("res://shaders/sky.gdshader")
+	m.shader = Mats.shader("sky")
 	for k in 2:
 		var q := SubViewport.new()
 		q.size = Vector2i(w, w / 2) if k == 0 else Vector2i(256, 128)
@@ -96,7 +96,9 @@ func setup(d: Dictionary, tier: Dictionary) -> void:
 	sun.light_energy = def.sun.intensity / PI * gain
 	sun.light_angular_distance = 0.0
 	sun.look_at_from_position(sun_dir * 100.0, Vector3.ZERO, Vector3.UP if absf(sun_dir.y) < 0.98 else Vector3.RIGHT)
-	sun.shadow_enabled = tier.shadow > 0 and not night
+	var grey: bool = def.rain and not night            # overcast: no hard glint and no cast shadows
+	sun.light_specular = 0.2 if grey else 1.0
+	sun.shadow_enabled = tier.shadow > 0 and not night and not grey
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = tier.shadow_dist
 	sun.directional_shadow_fade_start = 0.75

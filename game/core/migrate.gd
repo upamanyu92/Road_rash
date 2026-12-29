@@ -30,6 +30,7 @@ static func take(dir: String, s: SaveGame) -> bool:
 # The newest value of KEY in the database, or "".
 static func find(dir: String) -> String:
 	var best := [-1, ""]                  # [sequence number, value]
+	if not DirAccess.dir_exists_absolute(dir): return ""
 	for f in DirAccess.get_files_at(dir):
 		var b := PackedByteArray()
 		if f.ends_with(".log") or f.ends_with(".ldb") or f.ends_with(".sst"): b = FileAccess.get_file_as_bytes(dir.path_join(f))

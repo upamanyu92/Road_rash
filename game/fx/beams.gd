@@ -20,10 +20,12 @@ func setup(def: Dictionary, tier: Dictionary, lab: TexLab, gain: float) -> void:
 		var m: MultiMesh = q[0]
 		(q[1] as ArrayMesh).surface_set_material(0, mat)
 		m.transform_format = MultiMesh.TRANSFORM_3D
+		Mats.whiten(m)
 		m.use_custom_data = true
 		m.mesh = q[1]
 		m.custom_aabb = Cast.FAR
 		m.instance_count = q[2]
+		Mats.fill_white(m)
 		m.visible_instance_count = 0
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = m

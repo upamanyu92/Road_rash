@@ -27,7 +27,7 @@ void vertex() {
 		c.xy += q * s;
 		v_c = COLOR; v_f = f;
 		v_c.a *= FADE;
-		v_c.a *= smoothstep(0.35, 1.2, -c.z);
+		v_c.a *= smoothstep(s + 0.3, 3.0 * s + 0.9, -c.z);        // a cloud that would fill the screen is let through
 		POSITION = PROJECTION_MATRIX * c;
 	}
 }

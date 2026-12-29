@@ -44,10 +44,12 @@ func setup(tier: Dictionary, solid: Material) -> void:
 	_sph.resize(24)
 	_rad.resize(24)
 	mm.transform_format = MultiMesh.TRANSFORM_3D
+	Mats.whiten(mm)
 	mm.use_custom_data = true
 	mm.mesh = RiderMesh.link(PITCH).mesh(solid)
 	mm.custom_aabb = Cast.FAR
 	mm.instance_count = N * max_chains
+	Mats.fill_white(mm)
 	mm.visible_instance_count = 0
 	for i in mm.instance_count: mm.set_instance_custom_data(i, Color(1, 1, 1, 0))
 	var mi := MultiMeshInstance3D.new()

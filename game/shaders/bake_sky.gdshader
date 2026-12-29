@@ -83,10 +83,14 @@ void fragment() {
 	if (env == 1) {
 		col = min(col, vec3(6.0));
 		if (back == 3) {
-			float x = UV.x * 46.0, id = floor(x), r = hash12(vec2(id, seed)), y = 0.03 + r * 0.5, hh = 0.03 + hash12(vec2(id, 9.0)) * 0.09;
-			vec3 nc = 0.5 + 0.5 * cos(TAU * (hash12(vec2(id, 4.0)) + vec3(0.0, 0.33, 0.67)));
-			nc = mix(vec3(dot(nc, vec3(0.333))), nc, 0.55);
-			col += nc * nc * (0.35 + 0.9 * hash12(vec2(id, 21.0))) * smoothstep(hh, hh * 0.5, abs(el - y)) * step(0.1, fract(x)) * step(0.35, r);
+			// tall and soft: on wet asphalt a sign is a streak that runs towards you, not a picture of itself
+			for (float k = 0.0; k < 2.0; k += 1.0) {
+				float x = UV.x * (74.0 + 57.0 * k) + k * 3.3, id = floor(x), f = fract(x) - 0.5, r = hash12(vec2(id, seed + k));
+				vec3 nc = 0.5 + 0.5 * cos(TAU * (hash12(vec2(id, 4.0 + k)) + vec3(0.0, 0.33, 0.67)));
+				nc = mix(vec3(dot(nc, vec3(0.333))), nc, 0.62);
+				float up = max(el, 0.0), tall = smoothstep(0.0, 0.05, el) * exp(-up * mix(3.2, 8.0, hash12(vec2(id, 9.0))));
+				col += nc * nc * (0.4 + 2.2 * hash12(vec2(id, 21.0))) * tall * exp(-f * f * 26.0) * step(0.42, r);
+			}
 		}
 		col += hemi * (d.y > 0.0 ? 1.0 : 0.45);
 	}

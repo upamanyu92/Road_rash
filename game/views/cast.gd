@@ -148,11 +148,12 @@ static func thin(m: ArrayMesh, keep: float) -> ArrayMesh:
 func _multi(name_: String, mesh: Mesh, n: int, shadow: bool, colors: bool) -> MultiMeshInstance3D:
 	var m := MultiMesh.new()
 	m.transform_format = MultiMesh.TRANSFORM_3D
-	m.use_colors = colors
+	m.use_colors = colors or Mats.compat
 	m.use_custom_data = true
 	m.mesh = mesh
 	m.custom_aabb = FAR
 	m.instance_count = n
+	Mats.fill_white(m)
 	m.visible_instance_count = 0
 	var mi := MultiMeshInstance3D.new()
 	mi.name = name_

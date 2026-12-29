@@ -292,7 +292,7 @@ func _raise(job: ChunkBuild) -> void:
 			mi = MultiMeshInstance3D.new()
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.use_colors = t.colors
+			mm.use_colors = t.colors or Mats.compat
 			mm.use_custom_data = true
 			mm.mesh = t.mesh
 			mi.multimesh = mm
@@ -306,7 +306,8 @@ func _raise(job: ChunkBuild) -> void:
 			q.mm[k] = mi
 		mi.visible = true
 		var mm := mi.multimesh
-		var stride := 20 if t.colors else 16
+		var stride := 20 if t.colors or Mats.compat else 16
+		if Mats.compat and not t.colors: l.b = Mats.widen(l.b, l.n)
 		if mm.instance_count < l.n: mm.instance_count = (l.n * 5 / 4 + 15) & ~15
 		l.b.resize(mm.instance_count * stride)
 		mm.custom_aabb = AABB(bb.position - Vector3(t.grow, 12.0, t.grow), bb.size + Vector3(t.grow * 2.0, 12.0 + t.high, t.grow * 2.0))

@@ -7,15 +7,16 @@ const ORDER := ["auto", "low", "medium", "high", "ultra"]
 # scale      3D resolution at best and at worst
 # detail     share of the triangles kept on bikes and riders
 # near       up to here trees are 3D, beyond it they are cards
+# shadow_soft  0 hard edges, 1 and 2 filtered ones
 # lights     street lamps near the player that are real lights (the rest are in the road shader)
 const TIERS := {
-	"low": {"detail": 0.3, "fps": 30, "scale": 0.72, "min_scale": 0.5, "msaa": 0, "shadow": 0, "shadow_dist": 0.0, "view": 560.0, "near": 60.0, "small": 90.0, "grass": 0, "crowd": 1, "sky": 1024, "tex": 512, "print": 1024,
+	"low": {"detail": 0.3, "fps": 30, "scale": 0.72, "min_scale": 0.5, "msaa": 0, "shadow": 0, "shadow_dist": 0.0, "shadow_soft": 0, "view": 560.0, "near": 60.0, "small": 90.0, "grass": 0, "crowd": 1, "sky": 1024, "tex": 512, "print": 1024,
 		"normals": false, "bloom": false, "mirror": 0.0, "beams": 2, "soft": false, "lights": 0, "blur": 0, "chain_iters": 4, "chains": 1, "rain": 500, "particles": 160, "lod": 26.0},
-	"medium": {"detail": 0.5, "fps": 60, "scale": 0.82, "min_scale": 0.55, "msaa": 0, "shadow": 1024, "shadow_dist": 42.0, "view": 720.0, "near": 90.0, "small": 130.0, "grass": 1, "crowd": 2, "sky": 1024, "tex": 1024, "print": 1024,
+	"medium": {"detail": 0.5, "fps": 60, "scale": 0.82, "min_scale": 0.55, "msaa": 0, "shadow": 1024, "shadow_dist": 42.0, "shadow_soft": 0, "view": 720.0, "near": 90.0, "small": 130.0, "grass": 1, "crowd": 2, "sky": 1024, "tex": 1024, "print": 1024,
 		"normals": true, "bloom": true, "mirror": 0.0, "beams": 4, "soft": true, "lights": 1, "blur": 0, "chain_iters": 8, "chains": 2, "rain": 900, "particles": 260, "lod": 34.0},
-	"high": {"detail": 1.0, "fps": 60, "scale": 1.0, "min_scale": 0.6, "msaa": 2, "shadow": 1024, "shadow_dist": 60.0, "view": 900.0, "near": 120.0, "small": 170.0, "grass": 3, "crowd": 3, "sky": 2048, "tex": 1024, "print": 2048,
+	"high": {"detail": 1.0, "fps": 60, "scale": 1.0, "min_scale": 0.6, "msaa": 2, "shadow": 1024, "shadow_dist": 60.0, "shadow_soft": 0, "view": 900.0, "near": 120.0, "small": 170.0, "grass": 3, "crowd": 3, "sky": 2048, "tex": 1024, "print": 2048,
 		"normals": true, "bloom": true, "mirror": 0.5, "beams": 6, "soft": true, "lights": 2, "blur": 6, "chain_iters": 12, "chains": 3, "rain": 1500, "particles": 400, "lod": 45.0},
-	"ultra": {"detail": 1.0, "fps": 60, "scale": 1.0, "min_scale": 0.7, "msaa": 4, "shadow": 2048, "shadow_dist": 85.0, "view": 1200.0, "near": 170.0, "small": 230.0, "grass": 5, "crowd": 4, "sky": 2048, "tex": 1024, "print": 2048,
+	"ultra": {"detail": 1.0, "fps": 60, "scale": 1.0, "min_scale": 0.7, "msaa": 4, "shadow": 2048, "shadow_dist": 85.0, "shadow_soft": 2, "view": 1200.0, "near": 170.0, "small": 230.0, "grass": 5, "crowd": 4, "sky": 2048, "tex": 1024, "print": 2048,
 		"normals": true, "bloom": true, "mirror": 0.5, "beams": 8, "soft": true, "lights": 3, "blur": 10, "chain_iters": 16, "chains": 5, "rain": 2400, "particles": 600, "lod": 60.0},
 }
 
@@ -29,4 +30,15 @@ static func auto() -> String:
 	return "high" if mem > 7300 and cores >= 8 else "medium"
 
 
-static func resolve(name_: String) -> String: return auto() if name_ == "auto" or not TIERS.has(name_) else name_
+static func resolve(name_: String) -> String:
+	if Mats.compat: return "medium" if name_ in ["medium", "high", "ultra"] else "low"      # an old phone on OpenGL
+	return auto() if name_ == "auto" or not TIERS.has(name_) else name_
+
+
+# The settings of a tier, minus what this renderer cannot do.
+static func tier(name_: String) -> Dictionary:
+	var t: Dictionary = TIERS[name_].duplicate()
+	if Mats.compat:
+		for k: String in ["bloom", "soft"]: t[k] = false
+		t.lights = 0
+	return t

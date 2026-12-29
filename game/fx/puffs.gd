@@ -15,7 +15,7 @@ class Pool:
 		mat = ShaderMaterial.new()
 		var sh := Shader.new()
 		var src: String = (load("res://shaders/puff.gdshader") as Shader).code
-		sh.code = src.replace("BLEND", "blend_add" if glow else "blend_mix").replace("shader_type spatial;", "shader_type spatial;\n" + ("#define STREAK\n#define FADE (1.0 - f)" if glow else "#define FADE (min(1.0, f * 8.0) * (1.0 - f) * (1.0 - f))"))
+		sh.code = Mats.port(src.replace("BLEND", "blend_add" if glow else "blend_mix").replace("shader_type spatial;", "shader_type spatial;\n" + ("#define STREAK\n#define FADE (1.0 - f)" if glow else "#define FADE (min(1.0, f * 8.0) * (1.0 - f) * (1.0 - f))")))
 		mat.shader = sh
 		mat.render_priority = 2 if glow else 1
 		var q := QuadMesh.new()
