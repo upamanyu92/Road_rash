@@ -563,10 +563,36 @@ func settings() -> void:
 		var l := Kit.label(last, Kit.txt(false), 13, Kit.DIM)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		list.add_child(l)
+	var lic := HBoxContainer.new()
+	lic.add_child(Kit.button("LICENCES", click(func() -> void: licences()), Kit.txt(), 12))
+	row.call("ABOUT", lic)
 	list.add_child(Kit.label("Version %s (%s)" % [g.version_name(), g.version_code()], Kit.txt(false), 12, Color(Kit.DIM, 0.4)))
 	_buttons(v, [["CONTROLS", func() -> void: g.edit_controls()], ["DONE", func() -> void:
 		close()
 		garage(), true]])
+
+
+# The notices that come with Godot, the libraries inside it and the typefaces.
+func licences() -> void:
+	var v := _open("licences", 640.0)
+	_title(v, "LICENCES")
+	var sc := Kit.scroll(false)
+	sc.custom_minimum_size.y = clampf(size.y - 180.0, 130.0, 460.0)
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	var t := "Redline Riot is made with Godot Engine.\n\n" + Engine.get_license_text() + "\n\nTypefaces: Teko and Rajdhani, SIL Open Font License 1.1.\n"
+	for f in ["Teko", "Rajdhani"]: t += "\n" + FileAccess.get_file_as_string("res://assets/fonts/%s-OFL.txt" % f)
+	t += "\n\nGodot includes these components:\n"
+	for c: Dictionary in Engine.get_copyright_info():
+		t += "\n" + c.name
+		for q: Dictionary in c.parts: t += "\n   © " + "\n   © ".join(PackedStringArray(q.copyright)) + "\n   Licence: " + q.license
+	var all := Engine.get_license_info()
+	for k: String in all: t += "\n\n\n" + k + "\n\n" + all[k]
+	var l := Kit.label(t, Kit.txt(false), 11, Kit.DIM)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_horizontal = SIZE_EXPAND_FILL
+	sc.add_child(l)
+	v.add_child(sc)
+	_buttons(v, [["BACK", func() -> void: settings(), true]])
 
 
 func bench_report(text: String) -> void:

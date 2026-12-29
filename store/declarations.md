@@ -48,6 +48,8 @@ Category: *Game*. Answer honestly; these are the facts to answer from:
 | `BLUETOOTH`, `BLUETOOTH_ADMIN` (max SDK 30) | Same, on Android 11 and older |
 | `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` (max SDK 30) | Android 11 and older only: the system refuses to list nearby Bluetooth devices without it. The app never reads the location. |
 
+| `VIBRATE` | Short vibrations for hits, crashes and button presses; can be turned off in the settings |
+
 Core functionality (single-player racing) does not need any of them.
 
 ## Release

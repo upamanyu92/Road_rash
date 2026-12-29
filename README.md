@@ -1,12 +1,16 @@
 # Redline Riot
 
-A 3D motorcycle combat racing game that runs in any modern browser, on desktop and phone.
+A 3D motorcycle combat racing game for Android, made with Godot 4 (GDScript, Mobile renderer).
 It is an original game in the spirit of the 1990s bike-brawling racers: ten riders, open roads
 with two-way traffic, fists, clubs and chains, and police who would like a word.
 
-**Play it:** open `index.html`. It is a single self-contained file. GitHub Pages serves the
-`/docs` folder (Settings → Pages → *Deploy from a branch* → `main` → `/docs`): the landing page,
-the [privacy policy](docs/privacy.html) and a playable copy at `docs/play/` (refreshed by `npm run build`).
+Everything is generated in code: no image, model or audio files, nothing downloaded at run time,
+no internet permission. The two UI typefaces are the only assets.
+
+The game is in [`game/`](game). Up to version 1.3 it was a three.js page in a WebView; those sources
+(`src/`, `index.html`, `android/`) are kept as the reference the port is checked against. See
+[The 1.x web version](#the-1x-web-version). GitHub Pages serves `/docs`: the landing page and the
+[privacy policy](docs/privacy.html) Google Play links to.
 
 ## What is in it
 
@@ -42,24 +46,19 @@ the [privacy policy](docs/privacy.html) and a playable copy at `docs/play/` (ref
 - **Riding that asks something of you**: bends push the bike wide with the square of speed,
   steering gets heavier the faster you go, the rider hangs off the inside, and tucking in
   behind another bike gives a slipstream tow.
-- **Touch, keyboard and gamepad** controls. Phones get a GAS button; automatic throttle is an
-  option in the garage. **CONTROLS** (garage or pause menu) opens a customiser: drag any touch
+- **Touch, tilt, gamepad and keyboard** controls, with haptics. Phones get a GAS button; automatic
+  throttle and tilt steering are in the settings. **CONTROLS** (garage or pause menu) opens a customiser: drag any touch
   button where you want it, and set size, colour, opacity, shadow, glow and a press effect
   (steady, breathe, flash, ripple), per button or for all. It is saved with your progress.
 
-Nothing is downloaded at run time. Geometry, textures, sky, weather, sound effects and the
-music loop are all generated in code when a route loads, and the two UI typefaces are embedded
-in the page.
-
-**Android:** `android/` holds a wrapper app that packages the same file as an APK and as a Google Play
-App Bundle; see [android/README.md](android/README.md). `store/` holds the Play listing text, graphics,
-screenshots and Console answers; see [store/README.md](store/README.md).
+**Google Play:** `store/` holds the listing text, graphics, screenshots and Console answers; see
+[store/README.md](store/README.md).
 
 ## Controls
 
 | Action | Keyboard | Touch | Gamepad |
 | --- | --- | --- | --- |
-| Steer | ← → or A D | ◀ ▶ | Left stick |
+| Steer | ← → or A D | ◀ ▶, or tilt the phone | Left stick or D-pad |
 | Throttle | ↑ or W | GAS | RT |
 | Brake | ↓ or S | BRAKE | LT |
 | Hit (fist or held weapon) | J or Z | PUNCH / SWING | X |
@@ -72,8 +71,7 @@ Attacks pick their side automatically: whoever is closest beside you gets hit.
 
 ## Multiplayer
 
-Bluetooth play needs the Android app on every phone (a web page cannot open a
-phone-to-phone Bluetooth link, so the browser version only explains this).
+Version 2 speaks the same Bluetooth protocol as 1.x, but everyone in a race should run the same version.
 
 1. Host: pick the level and bike in the garage, then **MULTIPLAYER → HOST A RACE** and allow
    the Bluetooth prompts. The phone becomes visible to others for five minutes.
@@ -89,77 +87,103 @@ all: every car's position is a function of the level seed and the shared clock, 
 phones see the same cars. There is no pausing, and no police, in a shared race. Multiplayer
 races pay prize money but do not clear levels.
 
-What has and has not been tested: the session logic is tested with two to four copies of the
-game linked inside one browser (`tools/mptest.mjs`), including through a stand-in for the
-Android bridge. The Bluetooth code itself (`android/…/MainActivity.java`) compiles in CI but
-**has not been run on real phones**.
+What has and has not been tested: the session logic is tested with three copies linked inside one
+process over a slow in-memory link (`game/tests/net_test.gd`). The Bluetooth code itself
+(`tools/android/plugin/RiotLink.java`) compiles and is called correctly, but **has not been run on
+real phones**.
 
 ## Graphics
 
-Rendering uses [three.js](https://threejs.org) with physically based materials, a scattering
-sky that also lights the scene through an environment map, soft sun shadows, HDR bloom,
-speed-dependent radial motion blur, sun glare, film grain and colour grading. Weather and
-effects include rain streaks, drops on the lens, wheel spray, dust, sparks, exhaust flame and
-lightning. A grass field is planted around the camera on the GPU, fog thickens in the hollows
-and thins above eye level, and trees near the road get real trunks.
+| | Low | Medium | High | Ultra |
+| --- | --- | --- | --- | --- |
+| Target | 30 fps | 60 fps | 60 fps | 60 fps |
+| 3D resolution (falls when frames run long) | 72–50 % | 82–55 % | 100–60 % | 100–70 % |
+| Antialiasing | – | – | 2× MSAA | 4× MSAA |
+| Bikes and riders (share of triangles) | 30 % | 50 % | all | all |
+| Sun shadows | blobs only | 1024, 42 m | 1024, 60 m | 2048, 85 m |
+| Normal maps | – | yes | yes | yes |
+| Wet road | sky reflection | sky reflection | mirror camera, half size | mirror camera, half size |
+| Bloom | glow sprites | yes | yes | yes |
+| Light shafts (lamps + headlights) | 2 + 2, no depth fade | 4 + 4 | 6 + 6 | 8 + 8 |
+| Speed blur, rider kept sharp | – | – | 6 taps | 10 taps |
+| Chain solver iterations / live chains | 4 / 1 | 8 / 2 | 12 / 3 | 16 / 5 |
+| View distance | 560 m | 720 m | 900 m | 1200 m |
 
-The **Graphics** button in the garage cycles Auto / Low / Medium / High / Ultra. Auto picks
-Medium on touch devices and High elsewhere, and the game lowers its render resolution on the
-fly if the frame rate drops.
+All of it is one table in `game/core/quality.gd`. **Auto** picks a tier from memory and core count.
+Every tier has the filmic tone curve, the teal-and-amber lookup table, a light vignette and grain, and
+a field of view that opens with speed. *Motion: reduced* turns off the blur, most of the camera roll
+and shake, and most of the field-of-view change.
+
+A phone without usable Vulkan falls back to Godot's OpenGL renderer; there the game offers Low and
+Medium only.
+
+### Measuring it on a phone
+
+Settings → **PERFORMANCE TEST → 10 MINUTES**. The game rides the selected level by itself and then
+shows, minute by minute: frame rate, median / 95th / 99th percentile frame time, draw calls, GPU time,
+render scale, Android's thermal status and the battery temperature. COPY puts the report on the
+clipboard; the raw numbers are also in logcat under `RIOTBENCH`.
+
+**No device numbers are recorded here yet.** Development used a software renderer, which says
+nothing about phone frame rates. Draw calls, which do carry over, were 125–260 a frame including
+shadows (the web version needed 290–490).
 
 ## Project layout
 
 ```
-index.html                 built game (commit this; it is what players open)
-build.mjs                  bundles src/ into index.html with esbuild
-src/main.js                game loop, race rules, camera
-src/track.js               route generation, terrain, roadside scenery
-src/sky.js                 sky, sun, clouds, environment lighting, height fog, rain, lightning
-src/grass.js               camera-following grass field placed in the vertex shader
-src/models.js              bike, rider and traffic geometry
-src/bikers.js              player / rival / police simulation and animation
-src/traffic.js             civilian cars on a seeded conveyor (identical on every phone)
-src/net.js                 multiplayer session, and the Bluetooth / in-browser links under it
-src/effects.js             particles and post-processing
-src/textures.js            every texture, painted on canvases at load time
-src/audio.js               synthesised engine, effects and music
-src/hud.js, src/input.js   interface and controls
-src/config.js              levels, moods, bikes, weapons, perks, rival roster (tune the game here)
-tools/                     headless test scripts (need Chrome and Playwright)
-android/                   Android wrapper app and its build script
-licenses/                  licences of the bundled three.js and typefaces
+game/                      the Godot project
+  main.gd                  owns everything: loading, the race loop, camera, screens
+  sim/                     the race itself, no rendering: track, bikers, traffic, rules
+  core/                    levels and tuning (config.gd), saves, quality tiers, texture baking
+  world/                   sky and weather, roadside chunks, trees, buildings
+  views/                   bike, rider and car meshes, posing, instanced drawing
+  fx/                      chain, puddle mirror, light shafts, grade, blur, particles, performance test
+  ui/, input/, audio/, net/
+  shaders/
+  tests/                   see below
+tools/test.sh              runs all the tests
+tools/android/             release build, Play checks, the Bluetooth plugin
+tools/parity/              dumps reference data from the 1.x game for the parity tests
 ```
 
-## Building
+## Running, testing, building
+
+Open `game/` in Godot 4.8, or run `godot --path game`. Useful from a shell, after `--`:
+`level=4 quality=high race=1`, `bench=60`, `shot=/tmp/a.png@6.5`.
 
 ```
-npm install
-npm run build     # minified index.html
-npm run dev       # unminified, easier to debug
+tools/test.sh quick        # no display needed
+tools/test.sh all          # also plays the real app through its input events (needs xvfb and a Vulkan driver)
 ```
 
-## Tests
+- `parity_world`, `parity_race`: levels, random numbers, terrain and eight seeded races against values
+  dumped from the 1.x game. Every rider is compared every 20 frames.
+- `flow_test`: garage, touch, tilt, gamepad, pause, losing focus, back button, a whole race, saving.
+- `net_test`, `chain_test`, `migrate_test` (reads a 1.x save out of a real Chromium database).
 
-`tools/simtest.mjs` runs a whole race headlessly with a simple autopilot and prints the
-result and any runtime errors. `tools/run.mjs` runs the scenario scripts in
-`tools/scenarios/` (crash and bust flow, route and quality switching, draw-call counts).
+**Every merge to `main` is a new version.** The *Android APK and AAB* workflow runs the tests, numbers the
+build (`versionCode` = 1000 + commits on `main`, `versionName` = `<game/VERSION>.<commits>`), signs it with the
+upload key from the repository secrets, checks it against Play's rules and publishes a GitHub release with the
+`.aab` and an `.apk`. Pull requests get the same tests and a test APK as an artifact of the run.
 
-```
-node tools/simtest.mjs 0 0 260                 # route 0, bike 0, up to 260 simulated seconds
-node tools/run.mjs tools/scenarios/crash.js 2
-node tools/run.mjs tools/scenarios/weapons.js  # damage tiers, lethal blades, snatching
-node tools/mptest.mjs 4                        # four linked copies race each other
-node tools/mptest.mjs 2 1500 bt                # same, through a stand-in for the Android bridge
-```
-
-To try multiplayer by hand without phones, serve `index.html` from any local web server and
-open it in two tabs of one browser with `?mp=local` on the address; one tab hosts, the other
-joins.
+On your own machine, with a JDK 17+, the Android SDK (platform 36, the NDK named in Godot's template) and
+your upload key:
 
 ```
+tools/android/setup-godot.sh
+KEYSTORE=upload.jks KS_ALIAS=upload KS_PASS=... KEY_PASS=... tools/android/build.sh
 ```
+
+The application ID is `io.github.upamanyu92.redlineriot`, minSdk 24, targetSdk 36, arm64-v8a only.
+
+## The 1.x web version
+
+`src/` builds to `index.html` with `npm install && npm run build`; `android/` is the WebView wrapper that
+carried it. Nothing in the app uses them any more. They are here because `tools/parity/` runs that code to
+produce the numbers the port must match. A 1.x save game is taken over the first time version 2 starts.
 
 ## Licences of bundled work
 
-The built `index.html` includes [three.js](https://threejs.org) (MIT) and the Teko and
-Rajdhani typefaces (SIL Open Font License 1.1). Their licence texts are in `licenses/`.
+The app includes the [Godot Engine](https://godotengine.org/license) (MIT) and the Teko and Rajdhani
+typefaces (SIL Open Font License 1.1); the web version also includes [three.js](https://threejs.org) (MIT).
+Licence texts are in `licenses/` and `game/assets/fonts/`.

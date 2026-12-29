@@ -34,7 +34,7 @@ func _ready() -> void:
 
 # From the cache if it is there, otherwise synthesised now. Runs off the main thread; the menu is silent until it is done.
 func _render() -> void:
-	var dir := "user://cache/s%d" % Synth.VERSION
+	var dir := "%s/s%d" % [U.cache_dir(), Synth.VERSION]
 	DirAccess.make_dir_recursive_absolute(dir)
 	for n: String in SHOTS + LOOPS:
 		var f := "%s/%s.pcm" % [dir, n]

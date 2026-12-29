@@ -18,7 +18,6 @@ want "$W/m.xml" 'android:minSdkVersion="24"' "minSdkVersion 24"
 want "$W/m.xml" 'android:targetSdkVersion="36"' "targetSdkVersion 36"
 if grep -q 'android:debuggable="true"' "$W/m.xml"; then no "debuggable"; else ok "not debuggable"; fi
 if grep -q 'android.permission.INTERNET' "$W/m.xml"; then no "asks for internet access"; else ok "no internet permission"; fi
-want "$W/m.xml" 'name="io.github.upamanyu92.redlineriot.MainActivity"' "old launcher name kept, so home-screen icons survive the update"
 abis="$(unzip -l "$AAB" | grep -oE 'base/lib/[^/]+' | sort -u | tr '\n' ' ')"
 [ "$abis" = "base/lib/arm64-v8a " ] && ok "arm64-v8a only" || no "unexpected ABIs: $abis"
 unzip -qo "$AAB" 'base/lib/*' -d "$W/a"
@@ -30,8 +29,8 @@ done
 "$JAVA_HOME/bin/keytool" -printcert -jarfile "$AAB" | grep -E "Owner|SHA256:|Valid" | sed 's/^ */      /'
 "$BT/apksigner" verify --min-sdk-version 24 "$APK" > /dev/null 2>&1 && ok "APK is signed" || no "APK signature"
 "$BT/zipalign" -c -P 16 4 "$APK" > /dev/null && ok "APK is aligned for 16 KB pages" || no "APK alignment"
-"$BT/aapt2" dump badging "$APK" > "$W/b.txt"
-want "$W/b.txt" "^launchable-activity: name='io.github.upamanyu92.redlineriot.MainActivity'" "one launcher entry"
-[ "$(grep -c '^launchable-activity' "$W/b.txt")" = 1 ] || no "more than one launcher entry"
+"$BT/aapt2" dump xmltree --file AndroidManifest.xml "$APK" > "$W/x.txt"          # (badging does not list aliases)
+launcher="$(awk '/E: activity/ {n=""} /A: .*:name\(/ && n=="" {split($0,q,"\""); n=q[2]} /android.intent.category.LAUNCHER/ {print n}' "$W/x.txt")"
+[ "$launcher" = "io.github.upamanyu92.redlineriot.MainActivity" ] && ok "one launcher entry, under the 1.x name" || no "launcher entries: $launcher"
 size=$(stat -c %s "$AAB"); [ "$size" -lt 200000000 ] && ok "$((size / 1048576)) MB, under Play's 200 MB" || no "bundle too big"
 exit $bad

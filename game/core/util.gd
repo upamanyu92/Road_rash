@@ -41,3 +41,9 @@ static func clock(t: float, dp := 1) -> String:
 # '#rrggbb' to linear light.
 static func lin(hex: String) -> Color:
 	return Color(hex).srgb_to_linear()
+
+
+# Where baked textures and sounds are kept. On a phone that is the system's cache folder: Android leaves it out of backups,
+# whose 25 MB allowance is needed for the save game, and may empty it when storage runs low. Then they are simply made again.
+static func cache_dir() -> String:
+	return OS.get_cache_dir().path_join("riot") if OS.get_name() == "Android" and OS.get_cache_dir().is_absolute_path() else "user://cache"

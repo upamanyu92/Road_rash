@@ -12,6 +12,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Rect;
 import android.os.Build;
@@ -50,6 +51,13 @@ public class RiotLink extends GodotPlugin {
         super(godot);
         BluetoothManager m = (BluetoothManager) getContext().getSystemService(Context.BLUETOOTH_SERVICE);
         adapter = m == null ? null : m.getAdapter();
+    }
+
+    /** The game turns with the phone even when the system's rotation lock is on, as the 1.x app did. */
+    @Override
+    public View onMainCreate(Activity activity) {
+        activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
+        return super.onMainCreate(activity);
     }
 
     @Override

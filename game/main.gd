@@ -124,6 +124,7 @@ func _boot_done() -> void:
 		match _autoplay.get("open"):
 			"settings": menus.settings()
 			"lobby": menus.lobby_open()
+			"licences": menus.licences()
 			"editor": edit_controls()
 			"bench": menus.bench_report("Pixel · Android 16\n\nmin 1.0: 60.0 fps")
 
@@ -984,6 +985,9 @@ func _back() -> void:
 		"lobby":
 			if net != null: mp_close()
 			else: menus.close()
+			return
+		"licences":
+			menus.settings()
 			return
 		"settings", "bench":
 			menus.close()

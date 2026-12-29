@@ -42,10 +42,11 @@ Redline Riot contains cartoon-style combat violence, including weapons. Not for 
 
 ## What's new (≤500 characters)
 ```
-• Sharper graphics: wetter, more realistic roads in the rain, detailed bikes, leather-clad riders, weapons and traffic, plus soft shadows under everything.
-• Customise your touch controls: move, resize, recolour and add glow.
-• 24 levels with locked progression and perks, weapons you buy and snatch, Bluetooth multiplayer for 2–4 players.
-• Updated for Android 16; runs on Android 7.0 and newer.
+• Rebuilt from the ground up as a native Android game, with far richer graphics.
+• Real reflections in the puddles, neon that glows, light shafts in the rain, and a chain that swings like one.
+• New: tilt steering, vibration and a reduced-motion option.
+• Your career, bikes, weapons and control layout carry over.
+• In multiplayer, everyone needs this version.
 ```
 
 ## Details

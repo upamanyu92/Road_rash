@@ -34,7 +34,7 @@ cp "$PRESET" "$BUILD/presets.keep"
 trap 'cp "$BUILD/presets.keep" "$PRESET"; rm -f "$BUILD/presets.keep" game/version.txt' EXIT
 sed -i "s#^version/code=.*#version/code=$VERSION_CODE#; s#^version/name=.*#version/name=\"$VERSION_NAME\"#" "$PRESET"
 echo "$VERSION_NAME $VERSION_CODE" > game/version.txt
-[ -f game/addons/riotlink/riotlink.aar ] || tools/android/build-plugin.sh
+[ game/addons/riotlink/riotlink.aar -nt tools/android/plugin/RiotLink.java ] || tools/android/build-plugin.sh
 "$GODOT" --headless --path game --import > "$BUILD/import.log" 2>&1 || { tail -40 "$BUILD/import.log"; exit 1; }
 if [ "$(cat game/android/.build_version 2>/dev/null)" != "$VER" ]; then            # Godot's Gradle project, unpacked once
   rm -rf game/android; mkdir -p game/android/build

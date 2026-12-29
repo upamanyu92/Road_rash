@@ -4,9 +4,9 @@ class_name TexLab
 extends Node
 
 const VERSION := 3                     # bump when any recipe changes: old caches are then thrown away
-const DIR := "user://cache"
 
 static var it: TexLab
+static var DIR := U.cache_dir()
 
 var tex := {}                          # name -> Texture2D
 var meta := {}                         # numbers measured while baking (puddle thresholds)
@@ -29,7 +29,7 @@ func _path(name_: String) -> String:
 func open() -> void:
 	DirAccess.make_dir_recursive_absolute("%s/v%d" % [DIR, VERSION])
 	for d in DirAccess.get_directories_at(DIR):                      # caches of older versions
-		if d != "v%d" % VERSION:
+		if d.begins_with("v") and d != "v%d" % VERSION:
 			for f in DirAccess.get_files_at(DIR + "/" + d): DirAccess.remove_absolute("%s/%s/%s" % [DIR, d, f])
 			DirAccess.remove_absolute(DIR + "/" + d)
 	var m = JSON.parse_string(FileAccess.get_file_as_string("%s/v%d/meta.json" % [DIR, VERSION])) if has_cache() else null
