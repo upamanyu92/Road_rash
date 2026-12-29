@@ -160,18 +160,10 @@ jobs:
           path: apk
 
       - name: Start an emulator
+        timeout-minutes: 20
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          SDK="$ANDROID_HOME/cmdline-tools/latest/bin"
-          yes | "$SDK/sdkmanager" emulator platform-tools "$IMAGE" > /dev/null
-          echo no | "$SDK/avdmanager" create avd -n riot -k "$IMAGE" -d pixel_6 --force > /dev/null
-          nohup "$ANDROID_HOME/emulator/emulator" -avd riot -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 4 -memory 6144 -skin 1280x576 > emulator.log 2>&1 &
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          "$ANDROID_HOME/platform-tools/adb" wait-for-device
-          for i in $(seq 90); do [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 4; done
-          "$ANDROID_HOME/platform-tools/adb" shell wm density 213
-          "$ANDROID_HOME/platform-tools/adb" shell input keyevent 82
+          tools/android/emulator.sh "$IMAGE"
 
       - name: Fetch the last 1.x release
         env:
