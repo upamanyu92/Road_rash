@@ -80,6 +80,8 @@ func _go() -> void:
 	var path := "user://flow_test.json"
 	DirAccess.remove_absolute(path)
 	g.save.path = path
+	await until(func() -> bool: return g.sound.ready_, 30.0)
+	ok(g.sound._loop.values().all(func(p: AudioStreamPlayer) -> bool: return p.stream.data.size() >= (p.stream.loop_end + Sound.PAD) * 2), "every sound loop has room behind it for the mixer to read past its end")
 	# garage
 	g.save.cash = 6500
 	g.select_bike(1)
@@ -238,9 +240,9 @@ func _go() -> void:
 	ok(await press("DONE") and g.menus.garage_open(), "and returns to the garage")
 	DirAccess.remove_absolute(path)
 	print("%d problems" % bad)
-	if bad: quit(1)
+	if bad: g.leave(1)
 	else:
 		g.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)     # back in the garage leaves the game
-		await frames(5)
+		await frames(120)
 		print("FAIL back did not quit")
 		quit(1)

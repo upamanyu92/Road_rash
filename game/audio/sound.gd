@@ -66,12 +66,17 @@ func _process(dt: float) -> void:
 		p.volume_linear = l[0]
 
 
+# Samples added behind every sound. The mixer reads a little past the last one, and on Android a big buffer can end right
+# at a guard page: without this the app dies when the music first comes round to its start.
+const PAD := 64
+
+
 func _build() -> void:
 	for n: String in _raw:
 		var w := AudioStreamWAV.new()
 		w.format = AudioStreamWAV.FORMAT_16_BITS
 		w.mix_rate = Synth.RATE
-		w.data = _raw[n]
+		w.data = _raw[n] + (_raw[n].slice(0, PAD * 2) if n in LOOPS else _silence())
 		if n in LOOPS:
 			w.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			w.loop_end = _raw[n].size() / 2
@@ -87,6 +92,12 @@ func _build() -> void:
 	_raw.clear()
 	ready_ = true
 	set_music(_music)
+
+
+static func _silence() -> PackedByteArray:
+	var b := PackedByteArray()
+	b.resize(PAD * 2)
+	return b
 
 
 func set_muted(m: bool) -> void:

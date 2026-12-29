@@ -95,6 +95,20 @@ public class RiotLink extends GodotPlugin {
         return status + "|" + (Float.isNaN(room) ? -1f : room) + "|" + temp + "|" + level;
     }
 
+    /** Leaves the game the way Android wants launcher apps to: into the background, ready to come straight back. */
+    @UsedByGodot
+    public void toBackground() {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                Activity a = getActivity();
+                if (a != null) {
+                    a.moveTaskToBack(true);
+                }
+            }
+        });
+    }
+
     /** Keeps the system back and home edge swipes away from the on-screen controls in the lower corners. */
     @UsedByGodot
     public void guardEdges(final boolean on) {

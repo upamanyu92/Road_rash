@@ -26,6 +26,7 @@ start() { adb shell am start -W -n "$PKG/$PKG.MainActivity" | grep -E "Status|To
 
 echo "Device: $(adb shell getprop ro.build.version.release | tr -d '\r') (API $(adb shell getprop ro.build.version.sdk | tr -d '\r')), $(adb shell getprop ro.product.cpu.abilist | tr -d '\r'), page size $(adb shell getconf PAGE_SIZE | tr -d '\r'), $(adb shell wm size | tr -d '\r')"
 adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 0
+adb shell settings put secure immersive_mode_confirmations confirmed      # no "viewing full screen" panel in the way
 adb uninstall $PKG > /dev/null 2>&1; adb logcat -c
 
 if [ -n "$OLD" ]; then
@@ -45,7 +46,8 @@ is "the new version installs${OLD:+ over it}" adb install -r "$NEW"
 start
 is "reaches the garage" wait_for 300 "ready"
 adb logcat -d -s godot:V | grep -F "RIOT " | sed 's/^.*RIOT/      RIOT/'
-sleep 4; shot 2-garage
+sleep 20; shot 2-garage                                                               # past the end of the first music loop
+is "still running after 20 seconds in the garage" alive
 if [ -n "$OLD" ]; then is "the 1.x save came along, with its setting" [ "$(said "took over a 1.x save: 0 levels cleared, \$0, sound off")" = 1 ]; fi
 
 read -r W H < <(adb exec-out screencap -p | python3 -c 'import sys,struct; b=sys.stdin.buffer.read(24); print(*struct.unpack(">II", b[16:24]))')
@@ -54,7 +56,7 @@ dp() { echo $(($1 * D / 160)); }
 if [ "$W" -gt "$H" ]; then X=$((W - $(dp 130))); Y=$((H - $(dp 36))); else X=$((W / 2)); Y=$((H - $(dp 86))); fi
 adb shell input tap $X $Y
 is "a tap on START RACE starts the race" wait_for 60 "race"
-sleep 15; shot 3-race
+for i in 1 2 3; do sleep 15; shot 3-race-$i; done
 is "still running" alive
 adb shell input keyevent BACK
 is "back pauses it" wait_for 20 "paused"
@@ -67,10 +69,13 @@ shot 5-back
 adb shell input keyevent BACK
 is "back again returns to the garage" wait_for 60 "garage" 2
 sleep 2; shot 6-garage
-adb shell input keyevent BACK; sleep 5
+adb shell input keyevent BACK; sleep 4
 if front; then no "back in the garage leaves the app"; else ok "back in the garage leaves the app"; fi
-start
-is "starts again" wait_for 120 "ready" 2
+start; sleep 3
+is "and it comes straight back" front
+[ "$(said ready)" = 1 ] && ok "without starting over" || no "it started over"
+adb shell am force-stop $PKG; sleep 2; start
+is "starts again after being closed" wait_for 120 "ready" 2
 adb logcat -d -s godot:V | grep -F "RIOT ready" | tail -1 | sed 's/^.*RIOT/      RIOT/'
 if [ -n "$OLD" ]; then is "without taking the old save over a second time" [ "$(said "took over")" = 1 ]; fi
 

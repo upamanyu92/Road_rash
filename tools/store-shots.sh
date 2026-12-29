@@ -23,10 +23,12 @@ snap phone-3-race-sunset "${P[@]}" "${sunset[@]}"
 snap phone-4-race-storm "${P[@]}" "${storm[@]}"
 AT=0.8 snap phone-5-garage "${P[@]}" "${garage[@]}"
 AT=0.8 snap phone-6-multiplayer "${P[@]}" "${garage[@]}" open=party
-AT=0.8 snap phone-7-results "${P[@]}" level=2 rich=1 race=1 seed=3 ff=14 bike=2 open=results
+AT=4 snap phone-7-results "${P[@]}" quality=medium level=1 rich=1 race=1 seed=3 ff=200 bike=4 weapon=chain open=wait
 snap tablet7-1-race-coast "${S[@]}" "${coast[@]}"
 snap tablet7-2-race-night "${S[@]}" "${night[@]}"
 AT=0.8 snap tablet7-3-garage "${S[@]}" "${garage[@]}"
 snap tablet10-1-race-sunset "${L[@]}" "${sunset[@]}"
 snap tablet10-2-race-storm "${L[@]}" "${storm[@]}"
 AT=0.8 snap tablet10-3-multiplayer "${L[@]}" "${garage[@]}" open=party
+# wide and without the HUD; make-feature.mjs crops it so that the riders end up right of the title
+[ -z "$ONLY" ] || snap feature-bg 2560x1000 2 "${night[@]}" hud=0

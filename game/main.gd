@@ -66,7 +66,7 @@ var _autoplay := {}                # command line: see _args()
 
 func _ready() -> void:
 	get_tree().quit_on_go_back = false
-	get_tree().auto_accept_quit = true
+	get_tree().auto_accept_quit = false
 	RenderingServer.set_default_clear_color(Color.BLACK)
 	save = SaveGame.load_from()
 	if not SaveGame.exists(): Migrate.run(save)
@@ -115,6 +115,7 @@ func _note(what: String) -> void: print("RIOT ", what)
 
 
 func _boot_done() -> void:
+	if _autoplay.get("hud") == "0": ui.visible = false
 	_note("ready after %.1f s: %s on %s, %s tier, version %s (%s)" % [Time.get_ticks_msec() / 1000.0, RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name(), tier_name, version_name(), version_code()])
 	if _autoplay.has("race") or _autoplay.has("bench"):
 		if _autoplay.has("bench"): bench(float(_autoplay.bench))
@@ -684,7 +685,7 @@ func _bench_stop() -> void:
 	hud.visible = false
 	sound.idle()
 	menus.bench_report(b.finish())
-	if _autoplay.has("bench"): get_tree().quit()
+	if _autoplay.has("bench"): leave()
 
 
 # ----------------------------------------------------------- multiplayer
@@ -975,6 +976,7 @@ func _camera(dt: float) -> void:
 func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_WM_GO_BACK_REQUEST: _back()
+		NOTIFICATION_WM_CLOSE_REQUEST: leave()
 		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT: _lose_focus()
 		NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_IN:
 			_focus = true
@@ -1017,7 +1019,20 @@ func _back() -> void:
 			return
 	if race.phase in [Race.Ph.RACE, Race.Ph.COUNTDOWN]: toggle_pause()
 	elif race.phase in [Race.Ph.ENDING, Race.Ph.RESULTS]: quit_race()
-	else: get_tree().quit()
+	else: leave()
+
+
+# On a phone the game goes to the background, as launcher apps do. Elsewhere it quits, but not before the engine's queue of
+# low-priority jobs (shaders being compiled, mostly) is empty: Godot 4.8 never gets out of its shutdown while that has entries.
+func leave(code := 0) -> void:
+	if save != null: save.store()
+	if Engine.has_singleton("RiotLink"):
+		Engine.get_singleton("RiotLink").toBackground()
+		return
+	if stage != null: stage.visible = false
+	for i in 2: await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(WorkerThreadPool.add_task(func() -> void: pass, false, "drain"))
+	get_tree().quit(code)
 
 
 # ------------------------------------------------- automatic screenshots
@@ -1029,6 +1044,7 @@ func _fast_forward(sec: float) -> void:
 	ready_ = false
 	if _autoplay.has("weapon"): race.player.set_weapon(_autoplay.weapon)
 	for i in int(sec * 60.0):
+		if race.phase not in [Race.Ph.RACE, Race.Ph.COUNTDOWN]: break
 		race.real_step(1.0 / 60.0, Bench.ride(race, race.player, pad.ctl))
 		race.player.health = race.player.max_health
 	if _autoplay.has("attack"): race.player_attack(_autoplay.attack == "kick")
@@ -1059,4 +1075,4 @@ func _grab(path: String, last: bool) -> void:
 	var vp := get_viewport().get_viewport_rid()
 	print("%s draws %d + shadow %d, prims %d, s %.0f v %.0f" % [path, RenderingServer.viewport_get_render_info(vp, 0, 2), RenderingServer.viewport_get_render_info(vp, 1, 2), RenderingServer.viewport_get_render_info(vp, 0, 1), race.player.s, race.player.v])
 	if _autoplay.has("times"): print("pipelines compiled: ", _pipelines())
-	if last: get_tree().quit()
+	if last: leave()
