@@ -85,7 +85,8 @@ void fragment() {
 		if (back == 3) {
 			float x = UV.x * 46.0, id = floor(x), r = hash12(vec2(id, seed)), y = 0.03 + r * 0.5, hh = 0.03 + hash12(vec2(id, 9.0)) * 0.09;
 			vec3 nc = 0.5 + 0.5 * cos(TAU * (hash12(vec2(id, 4.0)) + vec3(0.0, 0.33, 0.67)));
-			col += nc * nc * (1.2 + 3.0 * hash12(vec2(id, 21.0))) * smoothstep(hh, hh * 0.5, abs(el - y)) * step(0.1, fract(x)) * step(0.35, r);
+			nc = mix(vec3(dot(nc, vec3(0.333))), nc, 0.55);
+			col += nc * nc * (0.35 + 0.9 * hash12(vec2(id, 21.0))) * smoothstep(hh, hh * 0.5, abs(el - y)) * step(0.1, fract(x)) * step(0.35, r);
 		}
 		col += hemi * (d.y > 0.0 ? 1.0 : 0.45);
 	}

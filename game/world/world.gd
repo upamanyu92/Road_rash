@@ -3,6 +3,7 @@ class_name World
 extends Node3D
 
 const BEHIND := 130.0
+const REFLECTED := ["cube", "facade", "lamp", "signal", "print", "halo", "far0", "house", "pumps", "pole", "awning", "shelter", "police"]      # what puddles show
 
 var track: Track
 var def: Dictionary
@@ -86,6 +87,8 @@ func setup(t: Track, tier_: Dictionary, lab: TexLab, r: Race) -> void:
 		"kind": {"forest": Vector4(1, 0, 0, 0), "coast": Vector4(0.8, 0.2, 0, 0), "desert": Vector4(0, 1, 0, 0), "city": Vector4(0, 0, 1, 0)}[def.biome], "edge_kind": Vector4(0, 0, 1, 0) if def.city else Vector4(0, 0, 0, 1)})
 	var skins := RiderMesh.SKINS.map(func(h: String) -> Vector3: return SkyRig._v(U.lin(h)))
 	mats.solid = Mats.make("solid", ["NORMALS"] if n else [], {"skins": skins, "t_leather": tx.leather, "t_paint": tx.paint, "u_head": 1.0 if night else 0.55, "u_tail": 1.0 if night else 0.7, "u_lamp": 1.0 if night else 0.0})
+	mats.rider = mats.solid.duplicate()
+	mats.rider.shader = Mats.shader("solid", ["STENCIL"] + (["NORMALS"] if n else []))
 	var bl: Color = Color(def.sun.color).srgb_to_linear() * (0.0 if night else 0.35)
 	mats.flora = Mats.make("flora", ["TRANSLUCENT"] if n and not night else [], {"t_atlas": tx["flora_%s_%d" % [def.biome, fs]], "back_light": Vector3(bl.r, bl.g, bl.b)})
 	mats.print = Mats.make("print", [], {"t_print": tx["print%d" % tier.print], "u_glow": 1.0 if night else 0.5})
@@ -124,7 +127,7 @@ func _types() -> void:
 	var small: float = tier.small
 	var solid: Material = mats.solid
 	var add := func(name_: String, m: Mesh, colors: bool, begin: float, end: float, shadow: bool, grow: float, high := 14.0) -> void:
-		types[name_] = {"mesh": m, "colors": colors, "begin": begin, "end": end, "shadow": shadow, "grow": grow, "high": high}
+		types[name_] = {"mesh": m, "colors": colors, "begin": begin, "end": end, "shadow": shadow, "grow": grow, "high": high, "mirror": name_ in REFLECTED or name_.begins_with("t_")}
 	var cube := Props.build("cube").mesh(solid)
 	add.call("cube", cube, false, 0.0, view + 100.0, true, 26.0, 150.0)
 	add.call("bit", cube, false, 0.0, small * 1.5, false, 12.0)
@@ -298,6 +301,7 @@ func _raise(job: ChunkBuild) -> void:
 			mi.visibility_range_end_margin = 4.0
 			mi.visibility_range_begin_margin = 4.0 if t.begin > 0.0 else 0.0
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if t.shadow and tier.shadow > 0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if t.mirror: mi.layers = 1 | 2
 			q.add_child(mi)
 			q.mm[k] = mi
 		mi.visible = true

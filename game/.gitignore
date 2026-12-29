@@ -3,3 +3,8 @@ android/
 *.uid
 /build/
 export_credentials.cfg
+
+# built by tools/android
+addons/riotlink/riotlink.aar
+android/
+version.txt

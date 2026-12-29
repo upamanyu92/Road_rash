@@ -52,7 +52,7 @@ void fragment() {
 	wall *= mix(1.0, 0.72, smoothstep(5.0, 0.0, w_uv.y) * 0.8);
 	// what is behind the glass
 	float lit = step(r, v_data.y) * win;
-	vec3 warm = mix(vec3(1.0, 0.62, 0.28), vec3(0.72, 0.86, 1.0), step(0.72, r2));
+	vec3 warm = mix(mix(vec3(1.0, 0.5, 0.18), vec3(1.0, 0.72, 0.42), fract(r2 * 5.0)), vec3(0.62, 0.8, 1.0), step(0.8, r2));
 	float blind = step(q.y, 1.0 - step(0.55, r2) * (0.2 + 0.5 * fract(r2 * 7.0)));
 	float room = (0.45 + 0.55 * q.y) * mix(0.25, 1.0, blind) * (1.0 - 0.5 * step(0.7, fract(r * 13.0)) * step(abs(q.x - 0.3 - 0.4 * r2), 0.12) * step(q.y, 0.6));
 	vec3 pane = mix(vec3(0.012, 0.017, 0.024), vec3(0.03, 0.045, 0.06), glass_style * q.y);
@@ -61,7 +61,7 @@ void fragment() {
 	ROUGHNESS = mix(mix(bk.b, 0.6, glass_style), 0.08, win * (1.0 - bar));
 	SPECULAR = 0.5;
 	METALLIC = 0.0;
-	float glow = lit * (1.0 - bar) * (0.35 + 0.9 * fract(r * 71.0));
+	float glow = lit * (1.0 - bar) * (0.12 + 0.95 * pow(fract(r * 71.0), 1.8));
 	EMISSION = warm * room * glow * u_lit;
 #ifdef NORMALS
 	vec2 tn = (bk.rg * 2.0 - 1.0) * (1.0 - win) * (1.0 - glass_style) * (1.0 - v_roof) * dist;

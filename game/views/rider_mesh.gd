@@ -227,6 +227,10 @@ static func weapon(kind: String) -> Geo:
 			g.paint(0.6, 0.5, 0.24, 0.35, 0.9, Geo.Mode.METAL)
 			g.limb(Vector3(0, 0.138, 0), Vector3(0, 0.146, 0), 0.04, 0.04, 18)
 			g.limb(Vector3(0, -0.153, 0), Vector3(0, -0.133, 0), 0.016, 0.018, 10)
+		"chain":                                              # hanging still: far riders and the menu
+			for i in 24:
+				var l := link(0.036)
+				g.add(l, Transform3D(Basis(Vector3.UP, PI * 0.5 * (i & 1)), Vector3(0, -0.03 - 0.036 * i, 0)))
 		_:                                                    # police baton
 			g.paint(0.03, -1, -1, 0.5, 0.2)
 			g.limb(Vector3(0, -0.06, 0), Vector3(0, 0.56, 0), 0.019, 0.019, 12)

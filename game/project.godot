@@ -10,7 +10,7 @@ run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.8", "Mobile")
 boot_splash/bg_color=Color(0.031, 0.031, 0.039, 1)
 boot_splash/show_image=false
-config/icon="res://icon.png"
+config/icon="res://icons/icon.png"
 
 [audio]
 
@@ -51,7 +51,7 @@ common/physics_ticks_per_second=20
 
 renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="mobile"
-textures/vram_compression/import_etc2_astc=false
+textures/vram_compression/import_etc2_astc=true
 lights_and_shadows/directional_shadow/size=1024
 lights_and_shadows/directional_shadow/size.mobile=1024
 lights_and_shadows/directional_shadow/16_bits=true
@@ -62,3 +62,7 @@ reflections/sky_reflections/roughness_layers=6
 reflections/sky_reflections/ggx_samples=24
 occlusion_culling/use_occlusion_culling=false
 anti_aliasing/quality/msaa_3d=0
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/riotlink/plugin.cfg")

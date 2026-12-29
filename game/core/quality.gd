@@ -10,13 +10,13 @@ const ORDER := ["auto", "low", "medium", "high", "ultra"]
 # lights     street lamps near the player that are real lights (the rest are in the road shader)
 const TIERS := {
 	"low": {"detail": 0.3, "fps": 30, "scale": 0.72, "min_scale": 0.5, "msaa": 0, "shadow": 0, "shadow_dist": 0.0, "view": 560.0, "near": 60.0, "small": 90.0, "grass": 0, "crowd": 1, "sky": 1024, "tex": 512, "print": 1024,
-		"normals": false, "bloom": false, "mirror": 0.0, "beams": 2, "lights": 0, "blur": 0, "chain_iters": 4, "rain": 500, "particles": 160, "lod": 26.0},
+		"normals": false, "bloom": false, "mirror": 0.0, "beams": 2, "soft": false, "lights": 0, "blur": 0, "chain_iters": 4, "chains": 1, "rain": 500, "particles": 160, "lod": 26.0},
 	"medium": {"detail": 0.5, "fps": 60, "scale": 0.82, "min_scale": 0.55, "msaa": 0, "shadow": 1024, "shadow_dist": 42.0, "view": 720.0, "near": 90.0, "small": 130.0, "grass": 1, "crowd": 2, "sky": 1024, "tex": 1024, "print": 1024,
-		"normals": true, "bloom": true, "mirror": 0.0, "beams": 4, "lights": 1, "blur": 0, "chain_iters": 8, "rain": 900, "particles": 260, "lod": 34.0},
+		"normals": true, "bloom": true, "mirror": 0.0, "beams": 4, "soft": true, "lights": 1, "blur": 0, "chain_iters": 8, "chains": 2, "rain": 900, "particles": 260, "lod": 34.0},
 	"high": {"detail": 1.0, "fps": 60, "scale": 1.0, "min_scale": 0.6, "msaa": 2, "shadow": 1024, "shadow_dist": 60.0, "view": 900.0, "near": 120.0, "small": 170.0, "grass": 3, "crowd": 3, "sky": 2048, "tex": 1024, "print": 2048,
-		"normals": true, "bloom": true, "mirror": 0.5, "beams": 6, "lights": 2, "blur": 6, "chain_iters": 12, "rain": 1500, "particles": 400, "lod": 45.0},
+		"normals": true, "bloom": true, "mirror": 0.5, "beams": 6, "soft": true, "lights": 2, "blur": 6, "chain_iters": 12, "chains": 3, "rain": 1500, "particles": 400, "lod": 45.0},
 	"ultra": {"detail": 1.0, "fps": 60, "scale": 1.0, "min_scale": 0.7, "msaa": 4, "shadow": 2048, "shadow_dist": 85.0, "view": 1200.0, "near": 170.0, "small": 230.0, "grass": 5, "crowd": 4, "sky": 2048, "tex": 1024, "print": 2048,
-		"normals": true, "bloom": true, "mirror": 0.5, "beams": 8, "lights": 3, "blur": 10, "chain_iters": 16, "rain": 2400, "particles": 600, "lod": 60.0},
+		"normals": true, "bloom": true, "mirror": 0.5, "beams": 8, "soft": true, "lights": 3, "blur": 10, "chain_iters": 16, "chains": 5, "rain": 2400, "particles": 600, "lod": 60.0},
 }
 
 

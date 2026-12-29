@@ -2,6 +2,9 @@
 // surface mode per vertex; the instance carries a tint and one number (brake light, skin tone).
 shader_type spatial;
 //DEFINES
+#ifdef STENCIL
+stencil_mode write, 1;
+#endif
 uniform vec3 skins[10];
 uniform float u_head = 1.0;      // headlight, tail light and lamp brightness
 uniform float u_tail = 1.0;

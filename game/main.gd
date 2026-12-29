@@ -30,6 +30,10 @@ var puffs: Puffs
 var rain: Rain
 var cam: Camera3D
 var headlight: SpotLight3D
+var chain: ChainRig
+var mirror: Mirror
+var beams: Beams
+var post: Post
 var ready_ := false                # a level is up and running
 
 var net: Session = null
@@ -260,7 +264,24 @@ func load_level(i: int, then: Callable) -> void:
 	then.call()
 
 
-func _stage_extras(_def: Dictionary) -> void: pass
+func _stage_extras(def: Dictionary) -> void:
+	chain = ChainRig.new()
+	stage.add_child(chain)
+	chain.setup(tier, world.mats.solid)
+	Grade.apply(sky.env, def, tier, save.grade)
+	mirror = null
+	if tier.mirror > 0.0 and def.wet:
+		mirror = Mirror.new()
+		stage.add_child(mirror)
+		mirror.setup(tier, sky, world.mats.road)
+	beams = null
+	if (def.night or def.rain) and tier.beams > 0:
+		beams = Beams.new()
+		stage.add_child(beams)
+		beams.setup(def, tier, lab, sky.gain)
+	post = Post.new()
+	stage.add_child(post)
+	post.setup(tier, save.grade)
 
 
 # Bring the scenery round `s` up completely before showing it.
@@ -309,7 +330,7 @@ func rig(b: Biker) -> Cast.Rig:
 	return null
 
 
-func mirror_draws() -> int: return 0
+func mirror_draws() -> int: return mirror.draws() if mirror != null else 0
 
 
 # ---------------------------------------------------------------- garage
@@ -454,6 +475,8 @@ func set_reduced(on: bool) -> void:
 func set_grade(on: bool) -> void:
 	save.grade = on
 	save.store()
+	Grade.apply(sky.env, race.def, tier, on)
+	post.set_grade(on)
 
 
 func edit_controls() -> void:
@@ -494,6 +517,7 @@ func start_race() -> void:
 		ready_ = true
 		stage.visible = true
 		menus.loading(false)
+	if _autoplay.has("ff"): await _fast_forward(float(_autoplay.ff))
 	hud.visible = true
 	hud.begin(race.rivals.size() + 1)
 	touch.let_go()
@@ -709,7 +733,15 @@ func _process(dt: float) -> void:
 	_test_hooks(rdt)
 
 
-func _extras(_rdt: float, _sdt: float) -> void: pass
+func _extras(_rdt: float, sdt: float) -> void:
+	var p := race.player
+	chain.pick(cast)
+	chain.update(sdt, cast)
+	if mirror != null: mirror.update(cam, race.track, p.s, _scale, sky)
+	if beams != null: beams.update(cam.position, -cam.global_basis.z, world, cast, cast.first_person)
+	var riding := race.phase in [Race.Ph.RACE, Race.Ph.COUNTDOWN] and p.state == Biker.St.RIDE and not save.reduced
+	var sf := clampf(p.v / 80.0, 0.0, 1.0)
+	post.update(cam, race.track, p, cast.me, clampf(sf * sf * 0.55 + (0.3 if p.nitro_on else 0.0), 0.0, 0.9) * 0.11 if riding else 0.0, hurt)
 
 
 func _actions() -> void:
@@ -914,6 +946,20 @@ func _back() -> void:
 
 # ------------------------------------------------- automatic screenshots
 var _shot_t := 0.0
+
+
+# Ride `sec` seconds without drawing them, then bring the scenery up at the new place.
+func _fast_forward(sec: float) -> void:
+	ready_ = false
+	if _autoplay.has("weapon"): race.player.set_weapon(_autoplay.weapon)
+	for i in int(sec * 60.0):
+		race.real_step(1.0 / 60.0, Bench.ride(race, race.player, pad.ctl))
+		race.player.health = race.player.max_health
+	if _autoplay.has("attack"): race.player_attack(_autoplay.attack == "kick")
+	cast.update(0.016, cam.position, false)
+	world.loading = true
+	await _stand_up(race.player.s)
+	ready_ = true
 
 
 func _test_hooks(dt: float) -> void:

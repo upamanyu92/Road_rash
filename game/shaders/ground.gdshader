@@ -35,11 +35,16 @@ void fragment() {
 	col *= mix(1.0, 0.5, wet);
 	rough = mix(rough, mix(0.45, 0.06, pool), wet);
 #endif
+#ifdef WETGROUND
+#define RELIEF 0.012
+#else
+#define RELIEF 0.05
+#endif
 #ifdef NORMALS
 	vec2 e = vec2(dFdx(d), dFdy(d));
 	vec3 dpx = dFdx(VERTEX), dpy = dFdy(VERTEX), r1 = cross(dpy, NORMAL), r2 = cross(NORMAL, dpx);
 	float det = dot(dpx, r1);
-	NORMAL = normalize(abs(det) * NORMAL - sign(det) * (e.x * r1 + e.y * r2) * 0.05 * clamp(1.0 + VERTEX.z / 40.0, 0.0, 1.0));
+	NORMAL = normalize(abs(det) * NORMAL - sign(det) * (e.x * r1 + e.y * r2) * RELIEF * clamp(1.0 + VERTEX.z / 40.0, 0.0, 1.0));
 #endif
 	ALBEDO = col;
 	ROUGHNESS = rough;

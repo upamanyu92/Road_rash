@@ -66,6 +66,8 @@ func setup(r: Race, tier_: Dictionary, mats: Dictionary, meshes: Dictionary) -> 
 	var shadow: bool = tier.shadow > 0
 	for p: String in BIKE + RIDER + ["far", "beacon"]: _multi(p, meshes[p], n, shadow and p not in ["screen", "visor"], false)
 	for w: String in ["bat", "machete", "katana", "baton", "chain"]: _multi("w_" + w, meshes["w_" + w], n, shadow, false)
+	if tier.blur > 0:
+		for p: String in mm: (mm[p] as MultiMeshInstance3D).material_override = mats.rider
 	var kinds := {}
 	for c in r.traffic.cars: kinds[c.kind] = kinds.get(c.kind, 0) + 1
 	for k: int in kinds:
@@ -156,6 +158,7 @@ func _multi(name_: String, mesh: Mesh, n: int, shadow: bool, colors: bool) -> Mu
 	mi.name = name_
 	mi.multimesh = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if name_ != "blob": mi.layers = 1 | 2
 	add_child(mi)
 	mm[name_] = mi
 	return mi
@@ -185,7 +188,7 @@ func _patches(n: int) -> void:
 	_patch.add_child(Paint.patches(list))
 	add_child(_patch)
 	var q := QuadMesh.new()
-	q.size = Vector2(0.27, 0.27)
+	q.size = Vector2(0.23, 0.23)
 	q.material = Mats.make("print", [], {"t_print": _patch.get_texture(), "u_glow": 0.0})
 	_multi("patch", q, n, false, true)
 

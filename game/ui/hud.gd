@@ -280,7 +280,7 @@ func _draw_tower(c: Item) -> void:
 		var me := k == 1
 		var row: Dictionary = {"pos": _tower[1], "name": "YOU", "gap": NAN} if me else _tower[k]
 		if row.is_empty(): continue
-		c.draw_rect(Rect2(0, y, c.size.x, 24), Color(1.0, 0.69, 0.125, 0.22) if me else Color(0.03, 0.03, 0.043, 0.62))
+		c.draw_rect(Rect2(0, y, c.size.x, 24), Color(0.24, 0.16, 0.03, 0.74) if me else Color(0.03, 0.03, 0.043, 0.62))
 		c.draw_rect(Rect2(0, y, 3, 24), Kit.ACC2 if me else Color(1, 1, 1, 0.28))
 		c.draw_string(Kit.disp(false), Vector2(4, y + 19), str(row.pos), HORIZONTAL_ALIGNMENT_CENTER, 22, 19, Kit.INK)
 		c.draw_string(Kit.txt(), Vector2(30, y + 17), row.name, HORIZONTAL_ALIGNMENT_LEFT, c.size.x - 74, fs, Kit.ACC2 if me else Kit.INK)

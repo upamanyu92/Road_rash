@@ -99,7 +99,7 @@ func ride(steer: float, lean: float, sway: float, surge: float, tuck: float, pun
 	var hb := Basis.from_euler(Vector3(head.x, head.y, head.z), EULER_ORDER_XYZ)
 	p[HELMET] = Transform3D(hb, hc)
 	p[VISOR] = p[HELMET]
-	p[PATCH] = Transform3D(Basis(-sp.x, sp.y, -sp.z), hip + sp.y * 0.27 * bh - sp.z * (0.141 * lerpf(1.0, bw, 0.6)))
+	p[PATCH] = Transform3D(Basis(-sp.x, sp.y, -sp.z), hip + sp.y * 0.275 * bh - sp.z * (0.158 * lerpf(1.0, bw, 0.6)))
 	err_hand = 0.0
 	err_foot = 0.0
 	for i in 2:
