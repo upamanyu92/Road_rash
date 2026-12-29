@@ -98,6 +98,7 @@ real phones**.
 | --- | --- | --- | --- | --- |
 | Target | 30 fps | 60 fps | 60 fps | 60 fps |
 | 3D resolution (falls when frames run long) | 72–50 % | 82–55 % | 100–60 % | 100–70 % |
+| ... but never more lines than | 780 | 900 | 1080 | 1440 |
 | Antialiasing | – | – | 2× MSAA | 4× MSAA |
 | Bikes and riders (share of triangles) | 30 % | 50 % | all | all |
 | Sun shadows | blobs only | 1024, 42 m | 1024, 60 m | 2048, 85 m |
@@ -109,7 +110,8 @@ real phones**.
 | Chain solver iterations / live chains | 4 / 1 | 8 / 2 | 12 / 3 | 16 / 5 |
 | View distance | 560 m | 720 m | 900 m | 1200 m |
 
-All of it is one table in `game/core/quality.gd`. **Auto** picks a tier from memory and core count.
+All of it is one table in `game/core/quality.gd`. **Auto** goes by the GPU, memory
+and core count, and picks Medium when in doubt.
 Every tier has the filmic tone curve, the teal-and-amber lookup table, a light vignette and grain, and
 a field of view that opens with speed. *Motion: reduced* turns off the blur, most of the camera roll
 and shake, and most of the field-of-view change.
@@ -166,7 +168,10 @@ tools/test.sh all          # also plays the real app through its input events (n
 - `parity_world`, `parity_race`: levels, random numbers, terrain and eight seeded races against values
   dumped from the 1.x game. Every rider is compared every 20 frames.
 - `flow_test`: garage, touch, tilt, gamepad, pause, losing focus, back button, a whole race, saving.
-- `net_test`, `chain_test`, `migrate_test` (reads a 1.x save out of a real Chromium database).
+- `net_test`, `chain_test`, `quality_test`, `migrate_test` (reads a 1.x save out of a real Chromium database).
+- `tools/android/smoke.sh`: the APK on real Android. CI runs it in an emulator on every pull request: it installs the
+  last 1.x release, changes a setting, updates to the new build and checks the save, the first race, the back button,
+  going to the background and coming back. It works on a phone over `adb` as well.
 
 **Every merge to `main` is a new version.** The *Android APK and AAB* workflow runs the tests, numbers the
 build (`versionCode` = 1000 + commits on `main`, `versionName` = `<game/VERSION>.<commits>`), signs it with the

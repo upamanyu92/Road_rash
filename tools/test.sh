@@ -19,6 +19,7 @@ run 300 parity_world
 run 600 parity_race
 run 120 chain_test
 run 120 net_test
+run 30 quality_test
 run 60 migrate_test "res://tests/ref/save-1x/log=4200" "res://tests/ref/save-1x/tables=4204"
 if [ "${1:-all}" = all ]; then
   echo "== flow_test"

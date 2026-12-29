@@ -194,6 +194,9 @@ func _resized() -> void:
 	hud.safe = in_
 	touch.safe = in_
 	menus.safe = in_
+	if not tier.is_empty():
+		_top_scale()
+		_set_scale(clampf(_scale, tier.min_scale, tier.scale))
 	(func() -> void:
 		hud.layout()
 		touch.layout()).call_deferred()
@@ -208,8 +211,17 @@ func _apply_quality() -> void:
 	vp.positional_shadow_atlas_size = 0
 	RenderingServer.directional_shadow_atlas_set_size(maxi(256, tier.shadow), true)
 	RenderingServer.directional_soft_shadow_filter_set_quality(tier.shadow_soft)
+	_top_scale()
 	_set_scale(tier.scale)
 	Engine.max_fps = tier.fps
+
+
+# Hold the tier's resolution range to its limit in lines on this screen.
+func _top_scale() -> void:
+	var px := DisplayServer.window_get_size()
+	var base: Dictionary = Quality.TIERS[tier_name]
+	tier.scale = minf(base.scale, base.max_px / maxf(1.0, minf(px.x, px.y)))
+	tier.min_scale = minf(base.min_scale, tier.scale * 0.75)
 
 
 func _set_scale(s: float) -> void:
