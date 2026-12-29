@@ -24,7 +24,11 @@ import org.godotengine.godot.plugin.GodotPlugin;
 import org.godotengine.godot.plugin.UsedByGodot;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -68,6 +72,43 @@ public class RiotLink extends GodotPlugin {
     @UsedByGodot
     public boolean btAvailable() {
         return adapter != null;
+    }
+
+    /**
+     * Copies the browser storage of the 1.x app, a WebView, to where the game may read it: Godot's file functions stop at the
+     * app's own files and cache folders. Returns the folder with the copy, or "" when there was nothing to copy.
+     */
+    @UsedByGodot
+    public String oldSave() {
+        String[] places = {"app_webview/Default/Local Storage/leveldb", "app_webview/Local Storage/leveldb"};
+        for (String place : places) {
+            File[] files = new File(getContext().getDataDir(), place).listFiles();
+            if (files == null) {
+                continue;
+            }
+            File to = new File(getContext().getCacheDir(), "save-1x");
+            to.mkdirs();
+            int copied = 0;
+            for (File f : files) {
+                String n = f.getName();
+                if (!n.endsWith(".log") && !n.endsWith(".ldb") && !n.endsWith(".sst")) {
+                    continue;
+                }
+                try (InputStream in = new FileInputStream(f); OutputStream out = new FileOutputStream(new File(to, n))) {
+                    byte[] buf = new byte[16384];
+                    for (int k = in.read(buf); k > 0; k = in.read(buf)) {
+                        out.write(buf, 0, k);
+                    }
+                    copied++;
+                } catch (IOException ignored) {
+                    // one unreadable file: the others may still hold the save
+                }
+            }
+            if (copied > 0) {
+                return to.getAbsolutePath();
+            }
+        }
+        return "";
     }
 
     /** "thermal status|headroom|battery tenths of a degree|battery percent"; -1 where the phone does not say. */

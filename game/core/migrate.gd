@@ -4,16 +4,18 @@
 class_name Migrate
 
 const KEY := "redline-riot-v1"
-const PLACES := ["app_webview/Default/Local Storage/leveldb", "app_webview/Local Storage/leveldb"]
 
 
+# Godot cannot open the browser's folder itself; the plugin makes a copy that it can (RiotLink.oldSave).
 static func run(s: SaveGame) -> bool:
-	if s.migrated or OS.get_name() != "Android": return false
-	var home := OS.get_user_data_dir().get_base_dir()
-	for p: String in PLACES:
-		var d := home.path_join(p)
-		if DirAccess.dir_exists_absolute(d) and take(d, s): return true
-	return false
+	if s.migrated or not Engine.has_singleton("RiotLink"): return false
+	var dir := str(Engine.get_singleton("RiotLink").oldSave())
+	if dir == "": return false
+	var ok := take(dir, s)
+	for f in DirAccess.get_files_at(dir): DirAccess.remove_absolute(dir.path_join(f))
+	DirAccess.remove_absolute(dir)
+	if not ok: print("RIOT found the 1.x browser storage, but no save in it")
+	return ok
 
 
 static func take(dir: String, s: SaveGame) -> bool:
