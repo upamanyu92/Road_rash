@@ -29,3 +29,5 @@ echo "booted in $((SECONDS)) s"
 "$ADB" shell wm density 213
 "$ADB" shell input keyevent 82
 "$ADB" shell settings put global window_animation_scale 0
+"$ADB" shell settings put global hide_error_dialogs 1
+sleep 45                                                  # let it finish starting up before anything is timed

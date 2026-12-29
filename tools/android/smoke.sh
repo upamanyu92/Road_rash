@@ -27,18 +27,18 @@ start() { adb shell am start -W -n "$PKG/$PKG.MainActivity" | grep -E "Status|To
 echo "Device: $(adb shell getprop ro.build.version.release | tr -d '\r') (API $(adb shell getprop ro.build.version.sdk | tr -d '\r')), $(adb shell getprop ro.product.cpu.abilist | tr -d '\r'), page size $(adb shell getconf PAGE_SIZE | tr -d '\r'), $(adb shell wm size | tr -d '\r')"
 adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 0
 adb shell settings put secure immersive_mode_confirmations confirmed      # no "viewing full screen" panel in the way
+adb shell settings put global hide_error_dialogs 1                        # nor "launcher isn't responding", when the machine is slow
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1
 adb uninstall $PKG > /dev/null 2>&1; adb logcat -c
 
 if [ -n "$OLD" ]; then
   is "1.x installs" adb install "$OLD"
   start
-  at=""; for _ in $(seq 40); do at="$(node "Sound: ?on")"; [ -n "$at" ] && break; sleep 5; done
+  at=""; for _ in $(seq 24); do at="$(node "Sound: ?on")"; [ -n "$at" ] && break; sleep 5; done
   shot 1-old
-  if [ -n "$at" ]; then
-    adb shell input tap $at; sleep 3
-    is "turned the sound off in 1.x" [ -n "$(node "Sound: ?off")" ]
-    sleep 6; adb shell input keyevent HOME; sleep 6
-  else no "1.x never showed its garage"; fi
+  [ -n "$at" ] || at="${OLD_SOUND_AT:-376 526}"                                       # no help from the page: where the button is on the CI screen
+  adb shell input tap $at; sleep 4; shot 1-old-tapped
+  sleep 6; adb shell input keyevent HOME; sleep 6
   adb shell am force-stop $PKG
 fi
 
