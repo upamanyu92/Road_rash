@@ -22,8 +22,7 @@
 
 Regenerate the images after any visual change:
 ```
-npm run build
+tools/store-shots.sh                                                    # screenshots/
+tools/store-shots.sh /tmp/bg feature && node tools/make-feature.mjs     # feature graphic
 node tools/make-icons.mjs
-node tools/store-shots.mjs                      # screenshots/
-ONLY=bg-sunset node tools/store-shots.mjs /tmp/bg && node tools/make-feature.mjs   # feature graphic
 ```

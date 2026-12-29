@@ -72,5 +72,5 @@ Redline Riot contains cartoon-style combat violence, including weapons. Not for 
 | 7-inch tablet screenshots | `screenshots/tablet7-*.jpg` | 1920 × 1200 |
 | 10-inch tablet screenshots | `screenshots/tablet10-*.jpg` | 2560 × 1600 |
 
-The screenshots are rendered from the built game by `tools/store-shots.mjs`, so they can be
-regenerated after any visual change (`npm run build && node tools/store-shots.mjs`).
+The screenshots are frames of the game itself on Ultra, taken by `tools/store-shots.sh`. Same seeds, same pictures,
+so they can be regenerated after any visual change.

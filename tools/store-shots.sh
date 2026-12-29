@@ -5,7 +5,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 OUT="$(realpath -m "${1:-store/screenshots}")"; ONLY="${2:-}"; mkdir -p "$OUT"
 GODOT="${GODOT:-$([ -x "$HOME/godot/godot" ] && echo "$HOME/godot/godot" || command -v godot)}"
-RUN=(); [ -n "${DISPLAY:-}" ] || RUN=(xvfb-run -a -s "-screen 0 2560x1600x24")
+RUN=(); [ -n "${DISPLAY:-}" ] || RUN=(xvfb-run -a -s "-screen 0 3200x1600x24")
 snap() {                          # snap <name> <size> <dp scale> <game arguments...>
   local name="$1" size="$2" dpi="$3"; shift 3
   [[ "$name" == *"$ONLY"* ]] || return 0
@@ -23,7 +23,7 @@ snap phone-3-race-sunset "${P[@]}" "${sunset[@]}"
 snap phone-4-race-storm "${P[@]}" "${storm[@]}"
 AT=0.8 snap phone-5-garage "${P[@]}" "${garage[@]}"
 AT=0.8 snap phone-6-multiplayer "${P[@]}" "${garage[@]}" open=party
-AT=4 snap phone-7-results "${P[@]}" quality=medium level=1 rich=1 race=1 seed=3 ff=200 bike=4 weapon=chain open=wait
+AT=4 snap phone-7-results "${P[@]}" quality=medium level=1 rich=1 race=1 seed=8 ff=200 bike=4 weapon=chain open=wait
 snap tablet7-1-race-coast "${S[@]}" "${coast[@]}"
 snap tablet7-2-race-night "${S[@]}" "${night[@]}"
 AT=0.8 snap tablet7-3-garage "${S[@]}" "${garage[@]}"
@@ -31,4 +31,4 @@ snap tablet10-1-race-sunset "${L[@]}" "${sunset[@]}"
 snap tablet10-2-race-storm "${L[@]}" "${storm[@]}"
 AT=0.8 snap tablet10-3-multiplayer "${L[@]}" "${garage[@]}" open=party
 # wide and without the HUD; make-feature.mjs crops it so that the riders end up right of the title
-[ -z "$ONLY" ] || snap feature-bg 2560x1000 2 "${night[@]}" hud=0
+[ -z "$ONLY" ] || snap feature-bg 3200x1000 2 "${night[@]}" hud=0

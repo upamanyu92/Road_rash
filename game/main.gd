@@ -667,6 +667,7 @@ func show_results(r: Dictionary) -> void:
 	sound.idle()
 	sound.set_music(0.45)
 	if bench_run != null: return               # the test just goes round again
+	_note("results: %s, %s" % [r.title, U.clock(race.race_t)])
 	menus.results(r)
 
 

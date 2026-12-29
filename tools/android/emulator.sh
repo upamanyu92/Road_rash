@@ -8,7 +8,11 @@ LOG="${LOG:-emulator.log}"
 export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"; mkdir -p "$ANDROID_AVD_HOME"      # else the two tools look in different places
 if [ -e /dev/kvm ] && [ ! -w /dev/kvm ]; then sudo chmod 666 /dev/kvm; fi
 ls -l /dev/kvm; df -h / | tail -1; free -g | sed -n 2p
-yes | "$SDK/sdkmanager" emulator platform-tools "$IMAGE" | tail -2
+for try in 1 2 3 4; do                                   # the download sometimes arrives broken
+  yes 2> /dev/null | "$SDK/sdkmanager" emulator platform-tools "$IMAGE" 2>&1 | grep -iE "error|warning"
+  [ -f "$ANDROID_HOME/${IMAGE//;//}/system.img" ] && break
+  echo "- no system image yet, trying again"; rm -rf "$ANDROID_HOME/${IMAGE//;//}"; sleep $((try * 10))
+done
 echo no | "$SDK/avdmanager" create avd -n riot -k "$IMAGE" -d pixel_6 --force || exit 1
 "$ANDROID_HOME/emulator/emulator" -version | head -2
 "$ANDROID_HOME/emulator/emulator" -accel-check
