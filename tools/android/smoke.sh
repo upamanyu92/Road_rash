@@ -37,9 +37,17 @@ if [ -n "$OLD" ]; then
   at=""; for _ in $(seq 24); do at="$(node "Sound: ?on")"; [ -n "$at" ] && break; sleep 5; done
   shot 1-old
   [ -n "$at" ] || at="${OLD_SOUND_AT:-376 526}"                                       # no help from the page: where the button is on the CI screen
-  adb shell input tap $at; sleep 4; shot 1-old-tapped
-  sleep 6; adb shell input keyevent HOME; sleep 6
+  adb shell input tap $at
+  off=""; for _ in $(seq 12); do sleep 5; off="$(node "Sound: ?off")"; [ -n "$off" ] && break; done
+  shot 1-old-tapped
+  if [ -n "$off" ]; then ok "turned the sound off in 1.x"; else no "could not turn the sound off in 1.x"; fi
+  sleep 10; adb shell input keyevent HOME; sleep 10                                   # the browser writes its storage a little later
   adb shell am force-stop $PKG
+  if adb root 2>&1 | grep -qE "restarting|already"; then                              # emulators only: keep what it wrote
+    adb wait-for-device; sleep 2
+    adb pull "/data/data/$PKG/app_webview/Default/Local Storage/leveldb" "$OUT/leveldb" > /dev/null 2>&1; ls -l "$OUT/leveldb" 2> /dev/null | awk 'NR>1 {print "      " $5, $9}'
+    adb unroot > /dev/null 2>&1; sleep 2; adb wait-for-device
+  fi
 fi
 
 is "the new version installs${OLD:+ over it}" adb install -r "$NEW"
