@@ -5,6 +5,7 @@ set -uo pipefail
 IMAGE="$1"
 SDK="$ANDROID_HOME/cmdline-tools/latest/bin"; ADB="$ANDROID_HOME/platform-tools/adb"
 LOG="${LOG:-emulator.log}"
+export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"; mkdir -p "$ANDROID_AVD_HOME"      # else the two tools look in different places
 if [ -e /dev/kvm ] && [ ! -w /dev/kvm ]; then sudo chmod 666 /dev/kvm; fi
 ls -l /dev/kvm; df -h / | tail -1; free -g | sed -n 2p
 yes | "$SDK/sdkmanager" emulator platform-tools "$IMAGE" | tail -2
