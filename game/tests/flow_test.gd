@@ -203,7 +203,9 @@ func _go() -> void:
 	g.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await frames(2)
 	ok(not g.touch.editing and g.menus.garage_open(), "back closes the control editor")
-	# a whole race
+	# a whole race, on the fastest bike so that the autopilot wins it
+	g.save.bikes = [true, true, true, true, true]
+	g.select_bike(4)
 	g.start_race()
 	await until(func() -> bool: return g.ready_ and g.race.phase == Race.Ph.COUNTDOWN, 40.0)
 	var cash := g.save.cash
@@ -223,8 +225,12 @@ func _go() -> void:
 		ok(await press("NEXT LEVEL"), "NEXT LEVEL is offered")
 		ok(await until(func() -> bool: return g.ready_ and g.sel_track == 1 and g.race.phase == Race.Ph.COUNTDOWN and g.hud.visible, 90.0), "level 2 loads and starts")
 		g.toggle_pause()
-		ok(await press("QUIT"), "QUIT")
-		await until(func() -> bool: return g.menus.garage_open(), 40.0)
+		ok(await press("QUIT"), "QUIT is on the pause sheet")
+		var back := await until(func() -> bool: return g.menus.garage_open(), 25.0)
+		ok(back, "and goes back to the garage")
+		if not back: print("     sheet '%s', paused %s, phase %d, ready %s, loading %s, touch editing %s, focus %s" % [g.menus.sheet(), g.race.paused, g.race.phase, g.ready_, g._loading, g.touch.editing, g.get_viewport().gui_get_focus_owner()])
+	else:
+		ok(await press("GARAGE") and await until(func() -> bool: return g.menus.garage_open(), 40.0), "GARAGE leaves the results")
 	g.set_quality("medium")
 	ok(await until(func() -> bool: return g.ready_ and not g._loading and g.menus.garage_open(), 90.0) and g.tier_name == "medium", "graphics can be changed in the garage")
 	g.bench(3.0)
