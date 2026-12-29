@@ -125,8 +125,15 @@ render scale, Android's thermal status and the battery temperature. COPY puts th
 clipboard; the raw numbers are also in logcat under `RIOTBENCH`.
 
 **No device numbers are recorded here yet.** Development used a software renderer, which says
-nothing about phone frame rates. Draw calls, which do carry over, were 125–260 a frame including
-shadows (the web version needed 290–490).
+nothing about phone frame rates. These two do carry over (measured with the same test at 1200 × 540):
+
+| | Low | Medium | High | Ultra |
+| --- | --- | --- | --- | --- |
+| Draw calls a frame, shadows and puddle mirror included | 140–150 | 170–230 | 230–320 | up to 390 |
+| Graphics memory | 95 MB | 125 MB | 205 MB | 225 MB |
+
+On High and Ultra the top of the range is the rain, where the mirror draws the scene a second time. The web version
+needed 290–490 draw calls.
 
 ## Project layout
 
