@@ -15,6 +15,8 @@ var active_pad := false               # a gamepad was the last thing used: hide 
 var tilt_live := 0.0                  # for the meter in the settings
 var queue: Array[String] = []
 
+var joypads := Input.get_connected_joypads      # swapped out by the tests
+
 var _pad_prev := {}
 
 
@@ -64,7 +66,7 @@ func update(dt: float) -> void:
 		if st == 0.0:
 			st = tilt_live
 			analog = true
-	for id in Input.get_connected_joypads():
+	for id: int in joypads.call():
 		var ax := Input.get_joy_axis(id, JOY_AXIS_LEFT_X)
 		if absf(ax) > 0.12:
 			st = signf(ax) * (absf(ax) - 0.12) / 0.88
@@ -92,6 +94,6 @@ func update(dt: float) -> void:
 func buzz(ms: int, strength: float) -> void:
 	if not haptics: return
 	if active_pad:
-		for id in Input.get_connected_joypads(): Input.start_joy_vibration(id, strength * 0.7, strength, ms / 1000.0)
+		for id: int in joypads.call(): Input.start_joy_vibration(id, strength * 0.7, strength, ms / 1000.0)
 		return
 	Input.vibrate_handheld(ms, clampf(strength, 0.05, 1.0))

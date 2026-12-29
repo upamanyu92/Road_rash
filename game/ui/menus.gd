@@ -34,24 +34,30 @@ func _init(main: Main) -> void:
 	add_child(_loading)
 	var c := CenterContainer.new()
 	c.set_anchors_preset(PRESET_FULL_RECT)
+	c.mouse_filter = MOUSE_FILTER_IGNORE         # only the backdrop takes taps, and only until it starts to fade
 	_loading.add_child(c)
 	var v := VBoxContainer.new()
+	v.mouse_filter = MOUSE_FILTER_IGNORE
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	c.add_child(v)
 	var l := logo(76)
 	l.alignment = BoxContainer.ALIGNMENT_CENTER
+	l.mouse_filter = MOUSE_FILTER_IGNORE
 	v.add_child(l)
 	_load_text = Kit.label("", Kit.txt(false), 13, Kit.DIM)
 	_load_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_load_text)
 	var hold := CenterContainer.new()
 	hold.custom_minimum_size.y = 24
+	hold.mouse_filter = MOUSE_FILTER_IGNORE
 	var tr := ColorRect.new()
+	tr.mouse_filter = MOUSE_FILTER_IGNORE
 	tr.color = Color(1, 1, 1, 0.12)
 	tr.custom_minimum_size = Vector2(200, 3)
 	_load_bar = ColorRect.new()
 	_load_bar.color = Kit.ACC
 	_load_bar.size = Vector2(0, 3)
+	_load_bar.mouse_filter = MOUSE_FILTER_IGNORE
 	tr.add_child(_load_bar)
 	hold.add_child(tr)
 	v.add_child(hold)
@@ -146,8 +152,11 @@ class Card:
 			draw_rect(Rect2(52, y - 4, (w - 41) * clampf(s[1], 0, 1), 4), Color(Kit.ACC2, a))
 
 
+# Cards are at least w wide and grow to fit what is written on them.
 func _card(list: Control, c: Card, w: float, h: float, fn: Callable) -> Card:
-	c.custom_minimum_size = Vector2(w, h)
+	var need := Kit.disp(false).get_string_size(c.head, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x + (20.0 if c.badge != "" else 0.0)
+	for line: String in [c.sub, c.hot]: need = maxf(need, Kit.txt(false).get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x)
+	c.custom_minimum_size = Vector2(clampf(ceilf(need) + 24.0, w, 232.0), h)
 	c.size_flags_horizontal = SIZE_EXPAND_FILL
 	for k: String in ["normal", "hover", "pressed", "hover_pressed"]: c.add_theme_stylebox_override(k, StyleBoxEmpty.new())
 	c.add_theme_stylebox_override("focus", Kit.box(Color.TRANSPARENT, Kit.ACC2, 10, 0, 0, 2))
@@ -199,7 +208,10 @@ func garage() -> void:
 	left.size_flags_horizontal = SIZE_EXPAND_FILL
 	left.add_theme_constant_override("separation", -6)
 	left.add_child(logo(int(clampf(size.x * 0.1, 46, 84)) if not short else 52))
-	if not short: left.add_child(Kit.label("Outlaw road racing. Weapons optional, brakes discouraged.", Kit.txt(false), 15, Kit.DIM))
+	if not short:
+		var tag := Kit.label("Outlaw road racing. Weapons optional, brakes discouraged.", Kit.txt(false), 15, Kit.DIM)
+		tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		left.add_child(tag)
 	hd.add_child(left)
 	var wp := PanelContainer.new()
 	wp.add_theme_stylebox_override("panel", Kit.box(Kit.GLASS, Kit.LINE, 8, 14, 1))
@@ -267,7 +279,7 @@ func garage() -> void:
 	if keep.is_empty(): _centre.call_deferred()
 	else:
 		(func() -> void:
-			for k: String in keep: if is_instance_valid(_lists[k]): (_lists[k] as ScrollContainer).scroll_horizontal = keep[k]).call_deferred()
+			for k: String in keep: if is_instance_valid(_lists.get(k)): (_lists[k] as ScrollContainer).scroll_horizontal = keep[k]).call_deferred()
 
 
 static func ACC_() -> Color: return Kit.ACC
@@ -276,8 +288,8 @@ static func ACC_() -> Color: return Kit.ACC
 func _centre() -> void:
 	await get_tree().process_frame
 	for k: String in _lists:
+		if not is_instance_valid(_lists[k]): continue
 		var sc: ScrollContainer = _lists[k]
-		if not is_instance_valid(sc) or sc.get_child_count() == 0: continue
 		for c: Control in sc.get_child(0).get_children():
 			if c is Card and c.sel: sc.scroll_horizontal = int(c.position.x - (sc.size.x - c.size.x) * 0.5)
 
@@ -404,18 +416,21 @@ func _title(v: Control, t: String, c := Kit.INK, sub := "") -> void:
 		v.add_child(q)
 
 
+# A row of buttons, the main one last and wider. On narrow screens it gets a row of its own.
 func _buttons(v: Control, list: Array) -> void:
+	var narrow := size.x < 480.0 and list.size() > 2
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 8)
-	for q: Array in list:
-		var b: Button = Kit.primary(q[0], click(q[1]), 23) if q.size() > 2 and q[2] else Kit.button(q[0], click(q[1]), Kit.disp(false), 21, Vector2i(10, 7))
-		b.size_flags_horizontal = SIZE_EXPAND_FILL
-		b.size_flags_stretch_ratio = 1.6 if q.size() > 2 and q[2] else 1.0
-		b.custom_minimum_size.y = 42
-		b.clip_text = true
-		h.add_child(b)
-		if q.size() > 2 and q[2]: b.grab_focus.call_deferred()
 	v.add_child(h)
+	for q: Array in list:
+		var main: bool = q.size() > 2 and q[2]
+		var b: Button = Kit.primary(q[0], click(q[1]), 23) if main else Kit.button(q[0], click(q[1]), Kit.disp(false), 21, Vector2i(10, 7))
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		b.size_flags_stretch_ratio = 1.6 if main else 1.0
+		b.custom_minimum_size.y = 42
+		if main and narrow: v.add_child(b)
+		else: h.add_child(b)
+		if main: b.grab_focus.call_deferred()
 
 
 func pause(sub: String, mp: bool) -> void:
@@ -484,6 +499,13 @@ func results(r: Dictionary) -> void:
 	acts.append(["LEAVE" if r.mp else "GARAGE", func() -> void: g.leave_results(), r.mp and not r.host])
 	if r.next: acts.append(["NEXT LEVEL", func() -> void: g.next_level(), true])
 	_buttons(v, acts)
+	_shrink(sc, body)
+
+
+# Let a scrolling part be no taller than what is in it.
+func _shrink(sc: ScrollContainer, body: Control) -> void:
+	await get_tree().process_frame
+	if is_instance_valid(sc) and is_instance_valid(body): sc.custom_minimum_size.y = minf(sc.custom_minimum_size.y, body.get_combined_minimum_size().y + 6.0)
 
 
 func results_class(cls: Array) -> void:
@@ -542,7 +564,7 @@ func settings() -> void:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		list.add_child(l)
 	list.add_child(Kit.label("Version %s (%s)" % [ProjectSettings.get_setting("application/config/version"), g.version_code()], Kit.txt(false), 12, Color(Kit.DIM, 0.4)))
-	_buttons(v, [["CONTROL LAYOUT", func() -> void: g.edit_controls()], ["DONE", func() -> void:
+	_buttons(v, [["CONTROLS", func() -> void: g.edit_controls()], ["DONE", func() -> void:
 		close()
 		garage(), true]])
 

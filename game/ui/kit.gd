@@ -91,7 +91,6 @@ static func primary(text: String, fn: Callable, size := 28) -> Button:
 	n.shadow_offset = Vector2(0, 4)
 	style(b, n, box(Color("#c93a10"), Color.TRANSPARENT, 10, 26, 6), slant(), size)
 	b.add_theme_stylebox_override("disabled", box(Color(0.32, 0.32, 0.33, 0.7), Color.TRANSPARENT, 10, 26, 6))
-	b.clip_text = true
 	b.pressed.connect(fn)
 	return b
 

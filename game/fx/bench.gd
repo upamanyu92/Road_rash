@@ -26,8 +26,9 @@ func _init(main: Main, seconds: float) -> void:
 	m = main
 	total = seconds
 	_next = minf(60.0, seconds / 4.0)
+	var hz := DisplayServer.screen_get_refresh_rate()
 	_info = {"device": OS.get_model_name(), "os": OS.get_name() + " " + OS.get_version(), "gpu": RenderingServer.get_video_adapter_name(), "api": RenderingServer.get_video_adapter_api_version(), "driver": RenderingServer.get_current_rendering_method(),
-		"tier": m.tier_name, "level": Cfg.TRACKS[m.sel_track].name, "window": str(DisplayServer.window_get_size()), "refresh": DisplayServer.screen_get_refresh_rate(), "version": m.version_code(), "start": Thermal.read(), "date": Time.get_datetime_string_from_system()}
+		"tier": m.tier_name, "level": Cfg.TRACKS[m.sel_track].name, "window": str(DisplayServer.window_get_size()), "refresh": snappedf(hz, 0.1) if is_finite(hz) else 0.0, "version": m.version_code(), "start": Thermal.read(), "date": Time.get_datetime_string_from_system()}
 	RenderingServer.viewport_set_measure_render_time(m.get_viewport().get_viewport_rid(), true)
 	print("RIOTBENCH start ", JSON.stringify(_info))
 

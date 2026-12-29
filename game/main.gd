@@ -112,14 +112,30 @@ func _ready() -> void:
 func _boot_done() -> void:
 	if _autoplay.has("race") or _autoplay.has("bench"):
 		if _autoplay.has("bench"): bench(float(_autoplay.bench))
-		else: start_race()
-	else: to_menu()
+		else:
+			await start_race()
+			if _autoplay.get("open") == "pause": toggle_pause()
+			if _autoplay.get("open") == "results":
+				race.on_finish(race.player)
+				race.end_t = 0.1
+	else:
+		to_menu()
+		match _autoplay.get("open"):
+			"settings": menus.settings()
+			"lobby": menus.lobby_open()
+			"editor": edit_controls()
+			"bench": menus.bench_report("Pixel · Android 16\n\nmin 1.0: 60.0 fps")
 
 
 # For testing from a shell: -- level=4 quality=high race=1 / bench=60 / shot=/tmp/a.png@6.5
 func _args() -> void:
 	for a in OS.get_cmdline_user_args(): _autoplay[a.get_slice("=", 0)] = a.get_slice("=", 1)
 	if _autoplay.has("fresh"): save = SaveGame.new("")
+	if _autoplay.has("rich"):
+		save.cash = 21500
+		save.cleared = 12
+		save.best = {"coast": 1, "desert": 2}
+		save.weapons = {"chain": true, "bat": true}
 	if _autoplay.has("level"):
 		save.cleared = maxi(save.cleared, int(_autoplay.level) - 1)
 		save.track = int(_autoplay.level) - 1
@@ -819,6 +835,12 @@ func _emit(dt: float) -> void:
 
 
 # ---------------------------------------------------------------- camera
+# How far to aim below the bike in the garage, so that it shows above the shelves.
+func _menu_drop() -> float:
+	var v := get_viewport().get_visible_rect().size
+	return 0.95 if v.y > v.x else 0.55 if v.y <= 520.0 else 0.0
+
+
 func _camera(dt: float) -> void:
 	var p := race.player
 	var tr := race.track
@@ -839,7 +861,7 @@ func _camera(dt: float) -> void:
 		var rad := 5.4 if menu else 6.6
 		tl = P + Vector3(0, 0.85, 0) if on or menu else me.rider * Vector3(0, 0.9, 0)
 		tp = tl + Vector3(sin(orbit) * rad, 0.75 + sin(orbit * 0.7) * 0.35, cos(orbit) * rad)
-		if menu and get_viewport().get_visible_rect().size.y <= 520.0: tl.y -= 0.55      # clear of the shelves on short screens
+		if menu: tl.y -= _menu_drop()
 		k = 8.0 if menu else 3.0
 		fov_t = 50.0
 	elif not on:
@@ -922,7 +944,9 @@ func _lose_focus() -> void:
 
 # Android's back button: closes what is open, pauses a race, leaves a paused one, and only then leaves the game.
 func _back() -> void:
-	if touch != null and touch.editing: return
+	if touch != null and touch.editing:
+		touch.finish.call()
+		return
 	if _loading or race == null: return
 	match menus.sheet():
 		"lobby":
@@ -940,7 +964,7 @@ func _back() -> void:
 			leave_results()
 			return
 	if race.phase in [Race.Ph.RACE, Race.Ph.COUNTDOWN]: toggle_pause()
-	elif race.phase == Race.Ph.ENDING: pass
+	elif race.phase in [Race.Ph.ENDING, Race.Ph.RESULTS]: quit_race()
 	else: get_tree().quit()
 
 
@@ -964,7 +988,7 @@ func _fast_forward(sec: float) -> void:
 
 func _test_hooks(dt: float) -> void:
 	if not _autoplay.has("shot"): return
-	if race.phase == Race.Ph.RACE or not _autoplay.has("race"): _shot_t += dt
+	if race.phase == Race.Ph.RACE or not _autoplay.has("race") or _autoplay.has("open"): _shot_t += dt
 	var list: PackedStringArray = _autoplay.shot.split(",")
 	for q in list:
 		var at := float(q.get_slice("@", 1))

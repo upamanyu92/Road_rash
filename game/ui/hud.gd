@@ -15,7 +15,7 @@ class Item:
 	func _draw() -> void: fn.call(self)
 
 	func show_if_new(k: Variant) -> void:
-		if k == key: return
+		if typeof(k) == typeof(key) and k == key: return
 		key = k
 		queue_redraw()
 
@@ -307,7 +307,7 @@ func _draw_tags(c: Item) -> void:
 	if _h.cop:
 		var y := maxf(8.0, safe.y) + (58.0 if not _tall else 290.0)
 		var r := Rect2(size.x * 0.5 - 58, y, 116, 28)
-		c.draw_style_box(Kit.box(Color("#dd1111") if _it.tags.key[1] else Color("#1166ff"), Color.TRANSPARENT, 4, 0, 0), r)
+		c.draw_style_box(Kit.box(Color("#dd1111") if c.key is Array and c.key[1] else Color("#1166ff"), Color.TRANSPARENT, 4, 0, 0), r)
 		c.draw_string(Kit.disp(false), r.position + Vector2(0, 22), "POLICE", HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 23, Color.WHITE)
 
 

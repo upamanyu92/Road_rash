@@ -36,6 +36,7 @@ var keys := {}
 var editing := false
 var sel := "tGas"
 var weapon := false                   # the hit button says SWING when armed
+var finish := Callable()              # closes the customiser; also what the back button does while it is open
 
 var _finger := {}                     # touch index -> key id
 var _drag := {}
@@ -70,7 +71,7 @@ static func clean(c: Dictionary) -> Dictionary:
 	return o
 
 
-func short() -> bool: return size.y <= 520.0
+func short() -> bool: return size.y <= 520.0 or size.x <= 460.0     # the smaller button set
 
 
 func _stock() -> Dictionary:
@@ -367,14 +368,15 @@ func editor(done: Callable) -> Control:
 		save.store()
 		layout()
 		sync.call(), Kit.txt(), 12))
-	end.add_child(Kit.primary("DONE", func() -> void:
+	finish = func() -> void:
 		editing = false
 		if changed.is_connected(sync): changed.disconnect(sync)
 		let_go()
 		layout()
 		save.store()
 		root.queue_free()
-		done.call(), 20))
+		done.call()
+	end.add_child(Kit.primary("DONE", finish, 20))
 	v.add_child(end)
 	editing = true
 	let_go()
