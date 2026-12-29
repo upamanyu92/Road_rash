@@ -28,7 +28,7 @@ func _init(main: Main, seconds: float) -> void:
 	_next = minf(60.0, seconds / 4.0)
 	var hz := DisplayServer.screen_get_refresh_rate()
 	_info = {"device": OS.get_model_name(), "os": OS.get_name() + " " + OS.get_version(), "gpu": RenderingServer.get_video_adapter_name(), "api": RenderingServer.get_video_adapter_api_version(), "driver": RenderingServer.get_current_rendering_method(),
-		"tier": m.tier_name, "level": Cfg.TRACKS[m.sel_track].name, "window": str(DisplayServer.window_get_size()), "refresh": snappedf(hz, 0.1) if is_finite(hz) else 0.0, "version": m.version_code(), "start": Thermal.read(), "date": Time.get_datetime_string_from_system()}
+		"tier": m.tier_name, "level": Cfg.TRACKS[m.sel_track].name, "window": str(DisplayServer.window_get_size()), "refresh": snappedf(hz, 0.1) if is_finite(hz) else 0.0, "version": m.version_code(), "boot_s": snappedf(m.boot_s, 0.1), "start": Thermal.read(), "date": Time.get_datetime_string_from_system()}
 	RenderingServer.viewport_set_measure_render_time(m.get_viewport().get_viewport_rid(), true)
 	print("RIOTBENCH start ", JSON.stringify(_info))
 
@@ -103,7 +103,7 @@ func finish() -> String:
 
 static func report(o: Dictionary) -> String:
 	var i: Dictionary = o.info
-	var s := "%s · %s · %s\n%s · %s tier · %s · %.0f Hz\n\n" % [i.device, i.os, i.gpu, i.level, str(i.tier).to_upper(), i.window, i.refresh]
+	var s := "%s · %s · %s\n%s · %s tier · %s · %.0f Hz · build %s, started in %.1f s\n\n" % [i.device, i.os, i.gpu, i.level, str(i.tier).to_upper(), i.window, i.refresh, i.version, i.boot_s]
 	s += "Whole run (%.1f min): %.1f fps, median %.1f ms, p95 %.1f ms, p99 %.1f ms\nBattery %s → %s °C, thermal %s → %s, memory %d MB, video memory %d MB\n\n" % [o.minutes, o.fps, o.p50, o.p95, o.p99, i.start.battery_c, o.end.battery_c, i.start.status, o.end.status, o.memory_mb, o.video_mb]
 	for r: Dictionary in o.rows:
 		s += "min %.1f: %.1f fps, p50 %.1f, p95 %.1f, p99 %.1f, slow %.1f%%, draws %d (max %d), GPU %.1f ms, scale %.2f, %s, %s °C\n" % [r.min, r.fps, r.p50, r.p95, r.p99, r.slow_pct, r.draws, r.draws_max, r.gpu_ms, r.scale, r.thermal, r.battery_c]

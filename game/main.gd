@@ -114,9 +114,13 @@ func _ready() -> void:
 func _note(what: String) -> void: print("RIOT ", what)
 
 
+var boot_s := 0.0                  # from launch to garage
+
+
 func _boot_done() -> void:
+	boot_s = Time.get_ticks_msec() / 1000.0
 	if _autoplay.get("hud") == "0": ui.visible = false
-	_note("ready after %.1f s: %s on %s, %s tier, version %s (%s)" % [Time.get_ticks_msec() / 1000.0, RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name(), tier_name, version_name(), version_code()])
+	_note("ready after %.1f s: %s on %s, %s tier, version %s (%s)" % [boot_s, RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name(), tier_name, version_name(), version_code()])
 	if _autoplay.has("race") or _autoplay.has("bench"):
 		if _autoplay.has("bench"): bench(float(_autoplay.bench))
 		else:
