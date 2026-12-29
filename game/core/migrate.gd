@@ -23,7 +23,7 @@ static func take(dir: String, s: SaveGame) -> bool:
 	s.apply(d)
 	s.migrated = true
 	s.store()
-	print("Took over a 1.x save: %d levels cleared, $%d" % [s.cleared, s.cash])
+	print("RIOT took over a 1.x save: %d levels cleared, $%d, sound %s" % [s.cleared, s.cash, "off" if s.muted else "on"])
 	return true
 
 

@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# smoke.sh <new.apk> [old.apk]: drives the app on the connected emulator or phone the way a player would, and checks that it copes.
+# With an old 1.x APK it first plays with that one, then installs the new one over it: the update a real player gets.
+# Screenshots and the log end up in $OUT (build/smoke).
+set -uo pipefail
+NEW="$1"; OLD="${2:-}"
+PKG=io.github.upamanyu92.redlineriot
+OUT="${OUT:-build/smoke}"; mkdir -p "$OUT"
+bad=0
+ok() { echo "ok    $1"; }
+no() { echo "FAIL  $1"; [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error::$1"; bad=1; }
+is() { if "${@:2}"; then ok "$1"; else no "$1"; fi; }
+shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
+alive() { [ -n "$(adb shell pidof $PKG)" ]; }
+front() { adb shell dumpsys activity activities | grep -E "(top|m)ResumedActivity" | grep -q "$PKG"; }
+said() { adb logcat -d -s godot:V | grep -F "RIOT $1" | wc -l; }                    # how often the game has logged this
+wait_for() {                                                                          # wait_for <seconds> <text> [times]
+  local end=$((SECONDS + $1))
+  while [ "$(said "$2")" -lt "${3:-1}" ]; do [ $SECONDS -lt $end ] && alive || return 1; sleep 2; done
+}
+node() {                                                                              # centre of a UI node by its text
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb exec-out cat /sdcard/ui.xml 2> /dev/null |
+    grep -oiE "text=\"$1[^\"]*\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -oE "[0-9]+" | tail -4 | xargs | awk 'NF==4 {print int(($1+$3)/2), int(($2+$4)/2)}'
+}
+start() { adb shell am start -W -n "$PKG/$PKG.MainActivity" | grep -E "Status|TotalTime|Error" | xargs echo "     "; }
+
+echo "Device: $(adb shell getprop ro.build.version.release | tr -d '\r') (API $(adb shell getprop ro.build.version.sdk | tr -d '\r')), $(adb shell getprop ro.product.cpu.abilist | tr -d '\r'), page size $(adb shell getconf PAGE_SIZE | tr -d '\r'), $(adb shell wm size | tr -d '\r')"
+adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 0
+adb uninstall $PKG > /dev/null 2>&1; adb logcat -c
+
+if [ -n "$OLD" ]; then
+  is "1.x installs" adb install "$OLD"
+  start
+  at=""; for _ in $(seq 40); do at="$(node "Sound: ?on")"; [ -n "$at" ] && break; sleep 5; done
+  shot 1-old
+  if [ -n "$at" ]; then
+    adb shell input tap $at; sleep 3
+    is "turned the sound off in 1.x" [ -n "$(node "Sound: ?off")" ]
+    sleep 6; adb shell input keyevent HOME; sleep 6
+  else no "1.x never showed its garage"; fi
+  adb shell am force-stop $PKG
+fi
+
+is "the new version installs${OLD:+ over it}" adb install -r "$NEW"
+start
+is "reaches the garage" wait_for 300 "ready"
+adb logcat -d -s godot:V | grep -F "RIOT " | sed 's/^.*RIOT/      RIOT/'
+sleep 4; shot 2-garage
+if [ -n "$OLD" ]; then is "the 1.x save came along, with its setting" [ "$(said "took over a 1.x save: 0 levels cleared, \$0, sound off")" = 1 ]; fi
+
+read -r W H < <(adb exec-out screencap -p | python3 -c 'import sys,struct; b=sys.stdin.buffer.read(24); print(*struct.unpack(">II", b[16:24]))')
+D=$(adb shell wm density | grep -oE "[0-9]+" | tail -1)
+dp() { echo $(($1 * D / 160)); }
+if [ "$W" -gt "$H" ]; then X=$((W - $(dp 130))); Y=$((H - $(dp 36))); else X=$((W / 2)); Y=$((H - $(dp 86))); fi
+adb shell input tap $X $Y
+is "a tap on START RACE starts the race" wait_for 60 "race"
+sleep 15; shot 3-race
+is "still running" alive
+adb shell input keyevent BACK
+is "back pauses it" wait_for 20 "paused"
+sleep 2; shot 4-paused
+adb shell input keyevent HOME; sleep 5
+is "survives going to the background" alive
+start; sleep 5
+is "and comes back to the front" front
+shot 5-back
+adb shell input keyevent BACK
+is "back again returns to the garage" wait_for 60 "garage" 2
+sleep 2; shot 6-garage
+adb shell input keyevent BACK; sleep 5
+if front; then no "back in the garage leaves the app"; else ok "back in the garage leaves the app"; fi
+start
+is "starts again" wait_for 120 "ready" 2
+adb logcat -d -s godot:V | grep -F "RIOT ready" | tail -1 | sed 's/^.*RIOT/      RIOT/'
+if [ -n "$OLD" ]; then is "without taking the old save over a second time" [ "$(said "took over")" = 1 ]; fi
+
+adb logcat -d > "$OUT/logcat.txt"
+if grep -E "FATAL EXCEPTION|SCRIPT ERROR|SHADER ERROR|Fatal signal|ANR in $PKG" "$OUT/logcat.txt" | head -5 | grep .; then no "errors in the log"; else ok "no crashes, script errors or shader errors in the log"; fi
+exit $bad

@@ -110,7 +110,12 @@ func _ready() -> void:
 	load_level(sel_track, _boot_done)
 
 
+# One line in the log for each change of screen: tools/android/smoke.sh follows the app by them.
+func _note(what: String) -> void: print("RIOT ", what)
+
+
 func _boot_done() -> void:
+	_note("ready after %.1f s: %s on %s, %s tier, version %s (%s)" % [Time.get_ticks_msec() / 1000.0, RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name(), tier_name, version_name(), version_code()])
 	if _autoplay.has("race") or _autoplay.has("bench"):
 		if _autoplay.has("bench"): bench(float(_autoplay.bench))
 		else:
@@ -125,6 +130,11 @@ func _boot_done() -> void:
 			"settings": menus.settings()
 			"lobby": menus.lobby_open()
 			"licences": menus.licences()
+			"party":                       # a lobby with company, for the store pictures
+				net = Session.new(self, Link.Loop.new(), "host")
+				net.players[0].name = "UPAMANYU"
+				for q: Array in [["ROHAN", 1], ["MEERA", 2]]: net.players.append({"id": q[1], "peer": -2, "name": q[0], "bike": q[1], "skin": Session.SKINS[q[1]], "ready": true})
+				menus.lobby(net)
 			"editor": edit_controls()
 			"bench": menus.bench_report("Pixel · Android 16\n\nmin 1.0: 60.0 fps")
 
@@ -143,6 +153,9 @@ func _args() -> void:
 		save.track = int(_autoplay.level) - 1
 	if _autoplay.has("quality"): save.quality = _autoplay.quality
 	if _autoplay.has("cam"): cam_mode = int(_autoplay.cam)
+	if _autoplay.has("bike"):
+		save.bike = int(_autoplay.bike)
+		save.bikes[save.bike] = true
 	if not _autoplay.is_empty(): save.path = ""
 
 
@@ -251,7 +264,7 @@ func load_level(i: int, then: Callable) -> void:
 	await get_tree().process_frame
 	ev = RaceFx.new(self)
 	var mp := net.g_mp if net != null and net.stage != "lobby" else {}
-	race = Race.new(def, save, sel_bike, ev, Rng.new(randi()), mp)
+	race = Race.new(def, save, sel_bike, ev, Rng.new(int(_autoplay.seed) if _autoplay.has("seed") else randi()), mp)
 	race.net = net if not mp.is_empty() else null
 	stage = Node3D.new()
 	stage.visible = false
@@ -393,6 +406,7 @@ func to_menu() -> void:
 	touch.visible = false
 	menus.close()
 	menus.garage()
+	_note("garage")
 	sound.idle()
 	sound.set_music(0.5)
 	pad.release_all()
@@ -566,6 +580,7 @@ func start_race() -> void:
 	if _autoplay.has("ff"): await _fast_forward(float(_autoplay.ff))
 	hud.visible = true
 	hud.begin(race.rivals.size() + 1)
+	_note("race")
 	touch.let_go()
 	touch.visible = _touch_on()
 	touch.layout()
@@ -634,6 +649,7 @@ func toggle_pause() -> void:
 		return
 	race.paused = not race.paused
 	if race.paused:
+		_note("paused")
 		menus.pause(_pause_text(), false)
 		sound.idle()
 		touch.visible = false
@@ -1037,7 +1053,9 @@ func _test_hooks(dt: float) -> void:
 
 func _grab(path: String, last: bool) -> void:
 	await RenderingServer.frame_post_draw
-	get_viewport().get_texture().get_image().save_png(path)
+	var im := get_viewport().get_texture().get_image()
+	if path.ends_with(".jpg"): im.save_jpg(path, 0.93)
+	else: im.save_png(path)
 	var vp := get_viewport().get_viewport_rid()
 	print("%s draws %d + shadow %d, prims %d, s %.0f v %.0f" % [path, RenderingServer.viewport_get_render_info(vp, 0, 2), RenderingServer.viewport_get_render_info(vp, 1, 2), RenderingServer.viewport_get_render_info(vp, 0, 1), race.player.s, race.player.v])
 	if _autoplay.has("times"): print("pipelines compiled: ", _pipelines())
