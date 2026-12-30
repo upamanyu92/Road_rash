@@ -5,3 +5,7 @@ android/build/
 *.jks
 *.keystore
 *.p12
+
+/build/
+# a LevelDB write-ahead log the save test reads
+!game/tests/ref/save-1x/log/*.log

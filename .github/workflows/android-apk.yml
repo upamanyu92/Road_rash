@@ -1,7 +1,6 @@
-# Builds the Android APK (for sideloading) and the signed App Bundle (.aab, for
-# Google Play) with the SDK that GitHub's runners ship.
-# Every merge to main gets a new version: the build numbers itself (see "Number this build"),
-# builds the APK and AAB and publishes a GitHub release with both attached.
+# Tests the game and builds it for Android: the signed App Bundle (.aab, for Google Play) and an APK of the same thing.
+# Every merge to main is a new version: the build numbers itself (tools/android/build.sh) and publishes a GitHub release with
+# both files attached. Pull requests are tested and built too, with no release; their APK is an artifact of the run.
 # Run it by hand from the Actions tab to build without releasing.
 name: Android APK and AAB
 
@@ -9,47 +8,86 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+  pull_request:
 
 permissions:
-  contents: write   # publishes the release for each merge
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  apk:
-    runs-on: ubuntu-latest
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install a virtual display and a software Vulkan driver
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends xvfb xauth mesa-vulkan-drivers libvulkan1 libxcursor1 libxinerama1 libxrandr2 libxi6 libxkbcommon0 libgl1 libasound2t64
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-editor-${{ hashFiles('tools/android/GODOT_VERSION') }}
+
+      - name: Install Godot
+        run: tools/android/setup-godot.sh editor
+
+      - name: Run the tests
+        run: tools/test.sh all
+
+  build:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write   # publishes the release for each merge
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0   # the version number counts commits
 
-      - name: Number this build
+      # Only main hands out new version numbers. Anything else is a test build under the number main has now, so that the
+      # next release still installs over it and no code is used up.
+      - name: Test builds keep main's current version number
+        if: github.ref != 'refs/heads/main'
         run: |
-          # versionCode rises by one with every commit on main (one per squash-merged PR) and starts well
-          # above any earlier upload, so Play always accepts it. versionName is <major.minor from VERSION>.<count>.
-          COUNT=$(git rev-list --count HEAD)
-          CODE=$((1000 + COUNT))
-          NAME="$(tr -d '[:space:]' < android/VERSION).$COUNT"
-          sed -i "s/android:versionCode=\"[0-9]*\"/android:versionCode=\"$CODE\"/; s/android:versionName=\"[^\"]*\"/android:versionName=\"$NAME\"/" android/AndroidManifest.xml
-          sed -i "s#RedlineRiotApp/[0-9.]*#RedlineRiotApp/$NAME#" android/src/io/github/upamanyu92/redlineriot/MainActivity.java
-          grep -E 'versionCode|versionName' android/AndroidManifest.xml
-          echo "VERSION_NAME=$NAME" >> "$GITHUB_ENV"; echo "VERSION_CODE=$CODE" >> "$GITHUB_ENV"
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Build the game
-        run: |
-          npm ci
-          npm run build
+          N=$(git rev-list --count origin/main)
+          echo "VERSION_CODE=$((1000 + N))" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$(tr -d '[:space:]' < game/VERSION).$N-test${{ github.event.number }}" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
-      - name: Make sure the Android 16 platform is installed
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" > /dev/null
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-android-${{ hashFiles('tools/android/GODOT_VERSION') }}
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('tools/android/GODOT_VERSION') }}
+
+      - name: Install Godot
+        run: tools/android/setup-godot.sh
+
+      - name: Install the Android 16 platform and the NDK Godot builds with
+        run: |
+          unzip -p ~/.local/share/godot/export_templates/*/android_source.zip config.gradle > config.gradle
+          NDK=$(grep -oE "ndkVersion *: *'[^']+'" config.gradle | grep -oE "[0-9.]+")
+          BT=$(grep -oE "buildTools *: *'[^']+'" config.gradle | grep -oE "[0-9.]+")
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;$BT" "ndk;$NDK" > /dev/null
 
       - name: Pick a signing key
         env:
@@ -63,7 +101,7 @@ jobs:
               [ -n "${!v}" ] || { echo "::error::ANDROID_KEYSTORE_BASE64 is set but a companion secret is empty (ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD, ANDROID_KEYSTORE_PASSWORD)"; exit 1; }
             done
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            # the keystore password and the key password can differ; the build scripts take both
+            # the keystore password and the key password can differ; the build script takes both
             { echo "KS_ALIAS=$SECRET_ALIAS"; echo "KS_PASS=$SECRET_STORE_PASS"; echo "KEY_PASS=$SECRET_KEY_PASS"; } >> "$GITHUB_ENV"
             echo "Signing with the upload key from the repository secrets."
           else
@@ -74,51 +112,20 @@ jobs:
           fi
           echo "KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
-      - name: Build and sign the APK
-        run: bash android/build-apk.sh
-
-      - name: Check the APK
-        run: |
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          APK=$(ls android/build/RedlineRiot-*.apk)
-          "$BT/apksigner" verify --verbose --print-certs "$APK"
-          "$BT/zipalign" -c 4 "$APK"
-          "$BT/aapt2" dump badging "$APK" > badging.txt
-          grep -E "^(package|sdkVersion|minSdkVersion|targetSdkVersion|application-label|launchable-activity):" badging.txt
-          grep -q "^launchable-activity: name='io.github.upamanyu92.redlineriot.MainActivity'" badging.txt
-          unzip -l "$APK" > files.txt
-          for f in classes.dex resources.arsc AndroidManifest.xml assets/index.html; do
-            grep -q " $f\$" files.txt || { echo "::error::$f is missing from the APK"; exit 1; }
-          done
-          ls -l "$APK"
-
-      - name: Build and sign the App Bundle
-        run: bash android/build-aab.sh
-
-      - name: Check the App Bundle
-        run: |
-          AAB=$(ls android/build/RedlineRiot-*.aab)
-          BT=android/build/bundletool-1.18.1.jar
-          java -jar "$BT" validate --bundle="$AAB"
-          java -jar "$BT" dump manifest --bundle="$AAB" > aab-manifest.txt
-          grep -E "uses-sdk|versionCode|versionName" aab-manifest.txt
-          grep -q 'minSdkVersion="24"' aab-manifest.txt || { echo "::error::minSdkVersion is not 24"; exit 1; }
-          grep -q 'targetSdkVersion="36"' aab-manifest.txt || { echo "::error::targetSdkVersion is not 36"; exit 1; }
-          jarsigner -verify "$AAB" | head -1
-          echo "Signing certificate of the bundle (this is the upload key Play Console will compare):"
-          keytool -printcert -jarfile "$AAB" | grep -E "Owner|SHA256|Valid"
-          ls -l "$AAB"
+      - name: Build, sign and check the App Bundle and the APK
+        run: tools/android/build.sh
 
       - uses: actions/upload-artifact@v4
         with:
           name: RedlineRiot-apk
-          path: android/build/RedlineRiot-*.apk
+          path: build/RedlineRiot-*.apk
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
         with:
           name: RedlineRiot-aab
-          path: android/build/RedlineRiot-*.aab
+          path: build/RedlineRiot-*.aab
           if-no-files-found: error
 
       - name: Publish the release
@@ -133,5 +140,43 @@ jobs:
             FLAGS="--prerelease"
             NOTE="$NOTE Signed with a one-off key because no upload key is configured: fine to sideload, not for Google Play."
           fi
-          gh release create "v$VERSION_NAME" android/build/RedlineRiot-*.apk android/build/RedlineRiot-*.aab \
+          gh release create "v$VERSION_NAME" build/RedlineRiot-*.apk build/RedlineRiot-*.aab \
             --target "$GITHUB_SHA" --title "Redline Riot $VERSION_NAME" --generate-notes --notes "$NOTE" $FLAGS
+
+  # The APK on a real Android: installed over the last 1.x release, started, raced, sent to the background and closed.
+  emulator:
+    needs: build
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      IMAGE: system-images;android-34;google_apis;x86_64      # translates the arm64 code the APK contains
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: RedlineRiot-apk
+          path: apk
+
+      - name: Start an emulator
+        timeout-minutes: 20
+        run: |
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          tools/android/emulator.sh "$IMAGE"
+
+      - name: Fetch the last 1.x release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v1.3.13 --pattern '*.apk' --dir old
+
+      - name: Update, play, leave, come back
+        run: tools/android/smoke.sh apk/*.apk old/*.apk
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator
+          path: |
+            build/smoke
+            emulator.log

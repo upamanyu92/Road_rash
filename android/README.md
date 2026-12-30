@@ -1,4 +1,7 @@
-# Redline Riot for Android
+# Redline Riot 1.x for Android (kept for reference)
+
+> The app is now the native Godot project in [`../game`](../game), built by [`../tools/android`](../tools/android).
+> This WebView wrapper is no longer built or released. `make-keystore.sh` is still the way to make an upload key.
 
 A thin Android wrapper around the game. The whole game is the single `index.html`
 built at the repository root; this project puts it in `assets/` and shows it in a
