@@ -75,7 +75,7 @@ start; sleep 5
 is "and comes back to the front" front
 shot 5-back
 adb shell input keyevent BACK
-is "back again returns to the garage" wait_for 60 "garage" 2
+is "back again returns to the garage" wait_for 150 "garage" 2           # AUTO may take a tier off here and load again
 sleep 2; shot 6-garage
 adb shell input keyevent BACK; sleep 4
 if front; then no "back in the garage leaves the app"; else ok "back in the garage leaves the app"; fi

@@ -50,9 +50,12 @@ static func tier_for(gpu: String, mem_mb: int, cores: int) -> String:
 	return "medium"
 
 
-static func resolve(name_: String) -> String:
+# `cap`: the best tier this phone has been seen to cope with, see _ease() in main.gd. It only holds AUTO down.
+static func resolve(name_: String, cap := "") -> String:
 	if Mats.compat: return "medium" if name_ in ["medium", "high", "ultra"] else "low"      # an old phone on OpenGL
-	return auto() if name_ == "auto" or not TIERS.has(name_) else name_
+	if name_ != "auto" and TIERS.has(name_): return name_
+	var q := auto()
+	return cap if TIERS.has(cap) and ORDER.find(cap) < ORDER.find(q) else q
 
 
 # The settings of a tier, minus what this renderer cannot do.

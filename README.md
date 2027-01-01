@@ -115,7 +115,8 @@ real phones**.
 | View distance | 560 m | 720 m | 900 m | 1200 m |
 
 All of it is one table in `game/core/quality.gd`. **Auto** goes by the GPU, memory
-and core count, and picks Medium when in doubt.
+and core count, and picks Medium when in doubt. It also learns: after a race that ran late for 20 seconds with the
+resolution already at its lowest, it takes the next tier down, until the game is updated or the setting is changed by hand.
 Every tier has the filmic tone curve, the teal-and-amber lookup table, a light vignette and grain, and
 a field of view that opens with speed. *Motion: reduced* turns off the blur, the drops on the lens, most of the
 camera roll and shake, and most of the field-of-view change.

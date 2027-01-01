@@ -17,5 +17,11 @@ func _init() -> void:
 		if t != w[3]:
 			bad += 1
 			print("FAIL  %s, %d MB: %s, wanted %s" % [w[0], w[1], t, w[3]])
+	# AUTO is held down by what was learnt on this phone, never lifted by it, and a choice made by hand always counts
+	for w: Array in [["auto", "", "high"], ["auto", "medium", "medium"], ["auto", "low", "low"], ["auto", "ultra", "high"], ["auto", "nonsense", "high"], ["ultra", "low", "ultra"], ["nonsense", "", "high"]]:
+		var t := Quality.resolve(w[0], w[1])
+		if t != w[2]:
+			bad += 1
+			print("FAIL  %s held to '%s': %s, wanted %s" % [w[0], w[1], t, w[2]])
 	print("%d GPUs, %d wrong" % [WANT.size(), bad])
 	quit(1 if bad else 0)

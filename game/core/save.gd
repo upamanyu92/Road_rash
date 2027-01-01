@@ -16,6 +16,8 @@ var weapons := {}
 var weapon := ""
 var name := ""
 var quality := "auto"
+var cap := ""                # highest tier AUTO may pick, learnt from races that ran late ...
+var cap_for := ""            # ... and the build it was learnt on
 var muted := false
 var music := true
 var auto_gas := true
@@ -82,6 +84,8 @@ func apply(d: Dictionary) -> void:
 	track = clampi(int(num.call("track", 0)), 0, mini(cleared, Cfg.TRACKS.size() - 1))
 	name = str(d.name).to_upper().left(10) if d.get("name") is String else ""
 	quality = d.quality if d.get("quality") in Quality.ORDER else "auto"
+	cap = d.cap if d.get("cap") is String and Quality.TIERS.has(d.cap) else ""
+	cap_for = str(d.get("capFor", ""))
 	muted = flag.call("muted", false)
 	music = flag.call("music", true)
 	auto_gas = flag.call("autoGas", auto_gas)
@@ -96,7 +100,7 @@ func apply(d: Dictionary) -> void:
 
 func to_dict() -> Dictionary:
 	return {"v": Cfg.SAVE_VERSION, "cash": cash, "bikes": bikes, "bike": bike, "track": track, "cleared": cleared, "best": best, "sectors": sectors, "weapons": weapons,
-		"weapon": weapon if weapon else null, "name": name, "quality": quality, "muted": muted, "music": music, "autoGas": auto_gas, "ctl": ctl, "tilt": tilt, "tiltSens": tilt_sens,
+		"weapon": weapon if weapon else null, "name": name, "quality": quality, "cap": cap, "capFor": cap_for, "muted": muted, "music": music, "autoGas": auto_gas, "ctl": ctl, "tilt": tilt, "tiltSens": tilt_sens,
 		"haptics": haptics, "reduced": reduced, "grade": grade, "migrated": migrated}
 
 

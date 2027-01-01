@@ -238,6 +238,13 @@ func _go() -> void:
 	g.bench(3.0)
 	ok(await until(func() -> bool: return g.menus.sheet() == "bench", 90.0), "the performance test runs and reports")
 	ok(await press("DONE") and g.menus.garage_open(), "and returns to the garage")
+	g._slow = 30.0                                            # as if that race had run late throughout
+	g.leave_results()
+	ok(g.tier_name == "medium" and g.save.cap == "", "a tier chosen by hand stays, however slow")
+	g._slow = 30.0
+	g.save.quality = "auto"
+	g.leave_results()
+	ok(await until(func() -> bool: return g.ready_ and not g._loading and g.menus.garage_open(), 90.0) and g.tier_name == "low" and g.save.cap == "low", "AUTO takes a tier off after a race that ran late")
 	DirAccess.remove_absolute(path)
 	print("%d problems" % bad)
 	if bad: g.leave(1)
