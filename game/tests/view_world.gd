@@ -11,6 +11,7 @@ func _run() -> void:
 	root.add_child(lab)
 	lab.open()
 	var tier: Dictionary = Quality.TIERS[arg.get("tier", "high")].duplicate()
+	Mats.base = ["FOG_FLAT"] if not tier.normals else []
 	root.msaa_3d = {0: Viewport.MSAA_DISABLED, 2: Viewport.MSAA_2X, 4: Viewport.MSAA_4X}[int(num("msaa", tier.msaa))]
 	var t0 := Time.get_ticks_msec()
 	for lv: String in arg.get("level", "1").split(","):
@@ -31,6 +32,7 @@ func _run() -> void:
 		t0 = Time.get_ticks_msec()
 		var ss: PackedStringArray = arg.get("s", "300").split(",")
 		var cam := Camera3D.new()
+		cam.cull_mask &= ~Mirror.ONLY
 		cam.fov = num("fov", 62)
 		cam.far = 3000
 		cam.near = 0.2
@@ -48,7 +50,10 @@ func _run() -> void:
 			race.track.sample(s + num("ahead", 14), o)
 			cam.look_at(o.pos(num("lx", num("x", 0))) + Vector3(0, num("lh", 1.2), 0))
 			if arg.has("yaw"): cam.rotate_y(deg_to_rad(num("yaw", 0)))
-			sky.weather(s)
+			race.track.sample(s, o)
+			for k in 30: sky.weather(s, o.y, 0.1)
+			sky.eye(cam.position.y)
+			Grade.apply(sky.env, def, tier, true)
 			for k in 4: await process_frame
 			w.update(s, cam.position)
 			await process_frame
@@ -65,4 +70,5 @@ func _run() -> void:
 		sky.queue_free()
 		cam.queue_free()
 		await process_frame
+	WorkerThreadPool.wait_for_task_completion(WorkerThreadPool.add_task(func() -> void: pass, false, "drain"))      # see Main.leave()
 	quit()

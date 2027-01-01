@@ -16,10 +16,17 @@ uniform vec3 ground = vec3(0.1);
 uniform vec3 hemi = vec3(0.0);
 uniform vec3 ridge0; uniform vec3 ridge1; uniform vec3 ridge2;
 uniform float seed = 1.0;
+uniform float stars = 1.0;
+uniform float day_k = 1.0;            // how bright the sky looks; the light it gives stays
 
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(hash12(i), hash12(i + vec2(1, 0)), f.x), mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), f.x), f.y); }
 float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 6; i++) { s += a * vn(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
+
+// the same round the compass: x repeats after `per`
+float vp(vec2 p, float per) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = mod(i.x, per), b = mod(i.x + 1.0, per);
+	return mix(mix(hash12(vec2(a, i.y)), hash12(vec2(b, i.y)), f.x), mix(hash12(vec2(a, i.y + 1.0)), hash12(vec2(b, i.y + 1.0)), f.x), f.y); }
+float fp(vec2 p, float per) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * vp(p, per); p *= 2.0; per *= 2.0; p.y += 9.7; a *= 0.5; } return s / 0.94; }
 
 vec3 day(vec3 d) {
 	float za = acos(clamp(d.y, 0.0, 1.0)), inv = 1.0 / (cos(za) + 0.15 * pow(93.885 - degrees(za), -1.253));
@@ -47,10 +54,10 @@ void fragment() {
 		col = mix(horizon, zenith, smoothstep(0.0, 0.55, h)) + glow * exp(-h * 7.0);
 		vec2 sp = vec2(az, th) * 90.0; vec2 id = floor(sp); vec2 q = fract(sp) - 0.5 - (hash22(id) - 0.5) * 0.7;
 		float st = step(0.986, hash12(id + 7.0)) * smoothstep(0.09, 0.0, length(q * vec2(max(sin(th), 0.2), 1.0)));
-		col += st * vec3(0.8, 0.88, 1.0) * smoothstep(0.08, 0.4, h) * (0.4 + hash12(id) * 1.2);
+		col += st * stars * vec3(0.8, 0.88, 1.0) * smoothstep(0.08, 0.4, h) * (0.4 + hash12(id) * 1.2);
 		float md = distance(d, sun);
 		col += (smoothstep(0.034, 0.031, md) * (0.75 + 0.35 * fbm(d.xy * 40.0)) * 2.2 + 0.10 * exp(-md * 9.0) + 0.05 * exp(-md * 2.6)) * sun_col;
-	} else col = day(d);
+	} else col = day(d) * (env == 1 ? 1.0 : day_k);
 	// clouds
 	if (d.y > 0.004) {
 		vec2 p = d.xz / (d.y + 0.09) * cloud.w + seed * 3.7;
@@ -63,10 +70,15 @@ void fragment() {
 	col = mix(col, haze, exp(-h * 16.0) * haze_k);
 	float el = asin(clamp(d.y, -1.0, 1.0)), aa = fwidth(el);
 	if (back == 1 || back == 2) {
+		float from = sign(sin(atan(sun.x, -sun.z) - az));            // which flank the sun is on
 		for (float k = 0.0; k < 3.0; k += 1.0) {
-			float top = (0.088 - k * 0.026) + ridge(UV.x, k, back == 2 ? 0.8 : 0.0) * (0.034 - k * 0.008);
+			float top = (0.088 - k * 0.026) + ridge(UV.x, k, back == 2 ? 0.8 : 0.0) * (0.034 - k * 0.008), slope = ridge(UV.x + 0.0015, k, 0.0) - ridge(UV.x - 0.0015, k, 0.0);
+			float rough = fp(vec2(UV.x * 160.0, el * 130.0 + k * 31.0), 160.0), fine = vp(vec2(UV.x * 1400.0, k * 5.0), 1400.0);
+			if (back == 1) top += (fine - 0.5) * 0.0026 * (1.0 + k);                                  // trees along the crest
 			vec3 rc = k < 0.5 ? ridge0 : k < 1.5 ? ridge1 : ridge2;
-			col = mix(col, mix(rc, haze, 0.55 * exp(-max(el, 0.0) * 34.0)), smoothstep(top + aa, top - aa, el));
+			rc *= mix(0.72, 1.22, smoothstep(-0.05, 0.05, slope * from * 1.6 + (rough - 0.5) * 0.14));
+			rc *= back == 2 ? 0.8 + 0.4 * smoothstep(0.3, 0.7, vp(vec2(UV.x * 20.0, el * 620.0 + rough * 3.0), 20.0)) : 0.78 + 0.44 * rough;
+			col = mix(col, mix(rc, haze, 0.55 * exp(-max(el, 0.0) * 34.0) + 0.16 * (1.0 - k * 0.5)), smoothstep(top + aa, top - aa, el));
 		}
 	} else if (back == 3) {
 		for (float k = 0.0; k < 3.0; k += 1.0) {

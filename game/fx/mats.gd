@@ -6,10 +6,13 @@ extends RefCounted
 # Phones without usable Vulkan get the engine's OpenGL renderer instead of the Mobile one. See port() for what that changes.
 static var compat := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
+static var base: Array = []          # switches every shader gets: FOG_FLAT on tiers that do their fog per vertex
+
 static var _shaders := {}
 
 
 static func shader(name_: String, defs: Array = []) -> Shader:
+	defs = base + defs
 	var key := name_ + "|" + ",".join(defs)
 	if _shaders.has(key): return _shaders[key]
 	var src: Shader = load("res://shaders/%s.gdshader" % name_)

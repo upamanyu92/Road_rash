@@ -16,9 +16,13 @@ func _run() -> void:
 	root.size = Vector2i(1400, 900)
 	var w := Node3D.new()
 	root.add_child(w)
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/solid.gdshader")
-	mat.set_shader_parameter("skins", RiderMesh.SKINS.map(func(h: String) -> Vector3: var c := U.lin(h); return Vector3(c.r, c.g, c.b)))
+	var lab := TexLab.new()
+	root.add_child(lab)
+	lab.open()
+	await lab.materials(1024)
+	lab.close()
+	root.msaa_3d = Viewport.MSAA_4X
+	var mat := Mats.make("solid", ["NORMALS", "DROPS"], {"skins": RiderMesh.SKINS.map(func(h: String) -> Vector3: var c := U.lin(h); return Vector3(c.r, c.g, c.b)), "t_leather": lab.tex.leather, "t_paint": lab.tex.paint, "t_mats": lab.tex.mats512, "u_wet": num("wet", 0.0)})
 	var t0 := Time.get_ticks_msec()
 	var put := func(g: Geo, t: Transform3D, tint: Color, a := 0.0) -> MeshInstance3D:
 		var mm := MultiMesh.new()
@@ -40,23 +44,30 @@ func _run() -> void:
 	var lean := num("lean", 0.0)
 	var tilt := Transform3D(Basis(Vector3.BACK, lean), Vector3.ZERO)
 	var fx := Pose.front_xf(steer)
-	put.call(BikeMesh.body(), tilt, paint, 1.0)
-	put.call(BikeMesh.front(), tilt * fx, paint)
-	put.call(BikeMesh.wheel(false), tilt * fx * Transform3D(Basis(Vector3.RIGHT, 0.3), BikeMesh.HUB_F), paint)
-	put.call(BikeMesh.wheel(true), tilt * Transform3D(Basis(Vector3.RIGHT, 0.5), BikeMesh.HUB_R), paint)
-	put.call(BikeMesh.screen(), tilt, paint)
-	var ps := Pose.new()
-	if arg.has("run"): ps.ground(num("run", 1), num("phase", 1.57), num("flat", 0), 1, 1)
-	else: ps.ride(steer, lean, 0, 0, num("tuck", 0), num("punch", 0), num("raise", 0), num("kick", 0), num("atk", 0), Vector3(0.12, num("look", 0), -lean * 0.62), arg.get("w", ""), num("bw", 1), num("bh", 1))
-	var gs: Array[Geo] = [RiderMesh.torso(), RiderMesh.helmet(), RiderMesh.visor(), RiderMesh.upper_arm(1), RiderMesh.upper_arm(-1), RiderMesh.forearm(1), RiderMesh.forearm(-1), RiderMesh.hand(1), RiderMesh.hand(-1), RiderMesh.thigh(1), RiderMesh.thigh(-1), RiderMesh.shin(1), RiderMesh.shin(-1), RiderMesh.boot(1), RiderMesh.boot(-1)]
-	var tris := 0
-	for i in gs.size():
-		tris += gs[i].tris()
-		if arg.has("novisor") and i == 2: continue
-		put.call(gs[i], (Transform3D(Basis(), Vector3(num("dx", 0), 0, 0)) if arg.has("run") else tilt) * ps.p[i], hm if i == 1 else jk, 0.0)
-	if arg.has("w") and arg.w != "": put.call(RiderMesh.weapon(arg.w), tilt * ps.p[Pose.WEAPON], jk)
-	print("parts ", gs.map(func(q: Geo) -> int: return q.tris()))
-	print("built in %d ms; bike %d + %d + %d + %d tris, rider %d tris, far %d; hand error %.4f m, foot error %.4f m" % [Time.get_ticks_msec() - t0, BikeMesh.body().tris(), BikeMesh.front().tris(), BikeMesh.wheel(false).tris(), BikeMesh.wheel(true).tris(), tris, BikeMesh.far().tris(), ps.err_hand, ps.err_foot])
+	if arg.has("what"):                    # what=car:sedan, street:front, land:barn, props:bench
+		var w0: String = arg.what.get_slice(":", 0)
+		var k: String = arg.what.get_slice(":", 1)
+		var g: Geo = CarMesh.build(k, int(num("lod", 0))) if w0 == "car" else Street.build(k) if w0 == "street" else Land.build(k) if w0 == "land" else Props.build(k)
+		print("%s: %d triangles" % [arg.what, g.tris()])
+		put.call(g, Transform3D.IDENTITY, paint, 0.0)
+	else: put.call(BikeMesh.body(), tilt, paint, 1.0)
+	if not arg.has("what"):
+		put.call(BikeMesh.front(), tilt * fx, paint)
+		put.call(BikeMesh.wheel(false), tilt * fx * Transform3D(Basis(Vector3.RIGHT, 0.3), BikeMesh.HUB_F), paint)
+		put.call(BikeMesh.wheel(true), tilt * Transform3D(Basis(Vector3.RIGHT, 0.5), BikeMesh.HUB_R), paint)
+		put.call(BikeMesh.screen(), tilt, paint)
+		var ps := Pose.new()
+		if arg.has("run"): ps.ground(num("run", 1), num("phase", 1.57), num("flat", 0), 1, 1)
+		else: ps.ride(steer, lean, 0, 0, num("tuck", 0), num("punch", 0), num("raise", 0), num("kick", 0), num("atk", 0), Vector3(0.12, num("look", 0), -lean * 0.62), arg.get("w", ""), num("bw", 1), num("bh", 1))
+		var gs: Array[Geo] = [RiderMesh.torso(), RiderMesh.helmet(), RiderMesh.visor(), RiderMesh.upper_arm(1), RiderMesh.upper_arm(-1), RiderMesh.forearm(1), RiderMesh.forearm(-1), RiderMesh.hand(1), RiderMesh.hand(-1), RiderMesh.thigh(1), RiderMesh.thigh(-1), RiderMesh.shin(1), RiderMesh.shin(-1), RiderMesh.boot(1), RiderMesh.boot(-1)]
+		var tris := 0
+		for i in gs.size():
+			tris += gs[i].tris()
+			if arg.has("novisor") and i == 2: continue
+			put.call(gs[i], (Transform3D(Basis(), Vector3(num("dx", 0), 0, 0)) if arg.has("run") else tilt) * ps.p[i], hm if i == 1 else jk, 0.0)
+		if arg.has("w") and arg.w != "": put.call(RiderMesh.weapon(arg.w), tilt * ps.p[Pose.WEAPON], jk)
+		print("parts ", gs.map(func(q: Geo) -> int: return q.tris()))
+		print("built in %d ms; bike %d + %d + %d + %d tris, rider %d tris, far %d; hand error %.4f m, foot error %.4f m" % [Time.get_ticks_msec() - t0, BikeMesh.body().tris(), BikeMesh.front().tris(), BikeMesh.wheel(false).tris(), BikeMesh.wheel(true).tris(), tris, BikeMesh.far().tris(), ps.err_hand, ps.err_foot])
 	var fl := MeshInstance3D.new()
 	fl.mesh = PlaneMesh.new()
 	(fl.mesh as PlaneMesh).size = Vector2(12, 12)

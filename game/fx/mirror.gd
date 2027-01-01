@@ -5,6 +5,7 @@ class_name Mirror
 extends SubViewport
 
 const LAYER := 2                      # visual layer (bit 1) shared with what should show up in puddles
+const ONLY := 4                       # bit 2: what only the mirror sees, such as simple stand-ins for the bikes
 
 var cam := Camera3D.new()
 var ratio := 0.5
@@ -24,9 +25,9 @@ func setup(tier: Dictionary, sky: SkyRig, road: ShaderMaterial) -> void:
 	e.glow_enabled = false
 	e.adjustment_enabled = false
 	cam.environment = e
-	cam.cull_mask = 1 << (LAYER - 1)
+	cam.cull_mask = 1 << (LAYER - 1) | ONLY
 	cam.near = 0.2
-	cam.far = 900.0
+	cam.far = 460.0                                   # beyond that the road is a thin line, and the air has swallowed the rest
 	add_child(cam)
 	cam.make_current()
 	road.set_shader_parameter("t_mirror", get_texture())
@@ -48,8 +49,6 @@ func update(main: Camera3D, track: Track, s: float, scale: float, sky: SkyRig) -
 	cam.fov = main.fov
 	cam.keep_aspect = main.keep_aspect
 	var e := cam.environment
-	e.fog_depth_begin = sky.env.fog_depth_begin
-	e.fog_depth_end = sky.env.fog_depth_end
 	e.background_energy_multiplier = sky.env.background_energy_multiplier
 
 

@@ -175,6 +175,53 @@ static func cards(mat: Material, tall: bool) -> ArrayMesh:
 	return f.mesh(mat)
 
 
+# A patch of grass, 1 m wide and up to 1 m tall before its instance scales it, with two flower heads that most patches hide.
+# What the channels mean is at the top of shaders/turf.gdshader.
+static func turf(mat: Material, blades: int) -> ArrayMesh:
+	var r := Rng.new(91)
+	var vv := PackedVector3Array()
+	var nn := PackedVector3Array()
+	var uu := PackedVector2Array()
+	var u2 := PackedVector2Array()
+	var ix := PackedInt32Array()
+	for k in blades + 2:
+		var head := k >= blades
+		var a := r.f() * TAU
+		var at := Vector3(cos(a), 0, sin(a)) * sqrt(r.f()) * 0.5
+		var turn := a + (r.f() - 0.5) * 2.0
+		var lean := Vector3(cos(turn), 0, sin(turn)) * (0.1 + r.f() * 0.28)
+		var y := lerpf(0.3, 1.0, pow(r.f(), 1.4)) if not head else 0.75 + 0.25 * r.f()
+		var look := r.f() * PI
+		var side := Vector3(cos(look), 0, sin(look))
+		var rnd := r.f()
+		var b := vv.size()
+		if head:
+			# a small upright diamond on a stalk of air; the blades round it hide that
+			var top := at + lean + Vector3(0, y * 1.15, 0)
+			vv.append_array(PackedVector3Array([top - Vector3(0, 0.12, 0), top, top, top + Vector3(0, 0.12, 0)]))
+			nn.append_array(PackedVector3Array([side, side, -side, side]))
+			uu.append_array(PackedVector2Array([Vector2(0, 1), Vector2(0.03, 1), Vector2(0.03, 1), Vector2(0, 1)]))
+			ix.append_array(PackedInt32Array([b, b + 1, b + 2, b + 2, b + 1, b + 3]))
+		else:
+			var mid := at + lean * 0.3 + Vector3(0, y * 0.55, 0)
+			vv.append_array(PackedVector3Array([at, at, mid, mid, at + lean + Vector3(0, y, 0)]))
+			nn.append_array(PackedVector3Array([side, -side, side, -side, side]))
+			uu.append_array(PackedVector2Array([Vector2(0.018, 0), Vector2(0.018, 0), Vector2(0.014, 0.55), Vector2(0.014, 0.55), Vector2(0, 1)]))
+			ix.append_array(PackedInt32Array([b, b + 1, b + 2, b + 2, b + 1, b + 3, b + 2, b + 3, b + 4]))
+		for i in vv.size() - b: u2.append(Vector2(rnd, 1.0 if head else 0.0))
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = vv
+	arr[Mesh.ARRAY_NORMAL] = nn
+	arr[Mesh.ARRAY_TEX_UV] = uu
+	arr[Mesh.ARRAY_TEX_UV2] = u2
+	arr[Mesh.ARRAY_INDEX] = ix
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	m.surface_set_material(0, mat)
+	return m
+
+
 static func tree(kind: String, mat: Material, solid: Material) -> ArrayMesh:
 	var r := Rng.new(hash(kind) & 0xffff)
 	var f := Flora.new()

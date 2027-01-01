@@ -8,8 +8,7 @@ const DARK := 0.02
 static func build(kind: String) -> Geo:
 	var g := Geo.new()
 	match kind:
-		"cube", "bit":
-			g.paint(1, 1, 1, 0.8, 0.0, Geo.Mode.PLAIN, 1.0).box(1, 1, 1)
+		"cube", "bit": g.paint(1, 1, 1, 0.84, 0.0, Geo.Mode.ANY, 1.0).box(1, 1, 1)
 		"lamp":
 			g.paint(0.05, 0.053, 0.06, 0.45, 0.7, Geo.Mode.METAL)
 			g.tube(Vector3(0, 0, 0), Vector3(0, 0.9, 0), [0.17, 0.16, 0.11, 0.1], 8)
@@ -44,7 +43,7 @@ static func build(kind: String) -> Geo:
 			g.tube(Vector3.ZERO, Vector3(0, 0.95, 0), [0.24, 0.27, 0.29, 0.3], 10)
 			g.paint(0.02, -1, -1, 0.7).tube(Vector3(0, 0.94, 0), Vector3(0, 1.08, 0), [0.32, 0.31, 0.1], 10, true)
 		"bench":
-			g.paint(0.2, 0.11, 0.05, 0.75)
+			g.paint(0.3, 0.17, 0.08, 0.75, 0, Geo.Mode.WOOD)
 			for k in 4: g.box(0.09, 0.03, 1.8, -0.18 + k * 0.12, 0.46, 0)
 			for k in 3: g.box(0.03, 0.09, 1.8, -0.27 - k * 0.03, 0.58 + k * 0.13, 0, 0, 0, -0.25)
 			g.paint(DARK, -1, -1, 0.5, 0.6)
@@ -65,7 +64,7 @@ static func build(kind: String) -> Geo:
 			g.paint(1.0, 0.95, 0.9, 0.4, 0, Geo.Mode.LAMP, 0, 1.4).box(0.1, 0.03, 3.0, 0, 2.42, 0)
 			g.paint(0.05, -1, -1, 0.6).box(0.34, 0.05, 2.6, -0.36, 0.5, 0.2)
 		"pit":            # kerbed tree pit
-			g.paint(0.2, 0.19, 0.175, 0.9)
+			g.paint(0.24, 0.23, 0.21, 0.9, 0, Geo.Mode.CONCRETE)
 			for q: Array in [[1.5, 0.12, 0.0, 0.69], [1.5, 0.12, 0.0, -0.69]]: g.box(q[0], 0.14, q[1], q[2], 0.06, q[3])
 			for x: float in [-0.69, 0.69]: g.box(0.12, 0.14, 1.26, x, 0.06, 0)
 			g.paint(0.03, 0.022, 0.015, 1.0).box(1.3, 0.08, 1.3, 0, 0.05, 0)
@@ -94,7 +93,7 @@ static func build(kind: String) -> Geo:
 				g.quad(a + z - Vector3(0, 0.03, 0), b + z - Vector3(0, 0.03, 0), b + z + w - Vector3(0, 0.03, 0), a + z + w - Vector3(0, 0.03, 0), -nn)
 				g.quad(b + z + w, b + z + w + Vector3(0, -0.24, 0), b + z + Vector3(0, -0.24, 0), b + z, Vector3.RIGHT)
 		"tank":           # rooftop water tank
-			g.paint(0.14, 0.085, 0.05, 0.9)
+			g.paint(0.17, 0.1, 0.06, 0.9, 0, Geo.Mode.WOOD)
 			g.tube(Vector3(0, 1.7, 0), Vector3(0, 4.3, 0), [1.25, 1.3, 1.3, 1.25], 14, true)
 			g.paint(0.05, 0.045, 0.04, 0.8).tube(Vector3(0, 4.3, 0), Vector3(0, 5.2, 0), [1.42, 0.05], 14)
 			g.paint(0.05, -1, -1, 0.6, 0.4)
@@ -109,7 +108,7 @@ static func build(kind: String) -> Geo:
 				var nn := Vector3(q.y - p.y, p.x - q.x, 0).normalized()
 				g.quad(p + Vector3(0, 0, 1.51), p - Vector3(0, 0, 1.51), q - Vector3(0, 0, 1.51), q + Vector3(0, 0, 1.51), nn)
 				g.quad(p - Vector3(0.006, 0, 1.51), p + Vector3(-0.006, 0, 1.51), q + Vector3(-0.006, 0, 1.51), q - Vector3(0.006, 0, 1.51), -nn)
-			g.paint(0.22, 0.225, 0.23, 0.6, 0.6).box(0.1, 1.2, 0.13, -0.09, 0.2, 0)
+			g.paint(0.3, 0.305, 0.31, 0.6, 0.6, Geo.Mode.STEEL).box(0.1, 1.2, 0.13, -0.09, 0.2, 0)
 			g.paint(1.0, 0.45, 0.05, 0.3, 0, Geo.Mode.HEAD, 0, 0.12).box(0.02, 0.08, 0.08, 0.085, 0.6, 0)
 		"post":           # delineator with a reflector
 			g.paint(0.72, 0.72, 0.7, 0.6)
@@ -117,7 +116,7 @@ static func build(kind: String) -> Geo:
 			g.paint(0.02, -1, -1, 0.6).tube(Vector3(0, 0.72, 0), Vector3(0, 0.9, 0), [0.058, 0.056], 7)
 			g.paint(1, 1, 1, 0.3, 0, Geo.Mode.HEAD, 1.0, 0.25).box(0.06, 0.12, 0.012, 0, 0.81, -0.056)
 		"fence":          # 6 m of post and wire
-			g.paint(0.13, 0.095, 0.065, 0.95)
+			g.paint(0.17, 0.125, 0.085, 0.95, 0, Geo.Mode.WOOD)
 			for z: float in [-1.5, 1.5]: g.limb(Vector3(0, -0.3, z), Vector3(0.02, 1.22, z), 0.062, 0.05, 6)
 			g.paint(0.16, 0.16, 0.16, 0.5, 0.6)
 			for y: float in [0.38, 0.72, 1.06]: g.box(0.012, 0.012, 6.04, 0.03, y, 0)
@@ -127,7 +126,7 @@ static func build(kind: String) -> Geo:
 			g.paint(0.5, 0.42, 0.2, 0.8)
 			for z: float in [-0.35, 0.35]: g.box(0.635, 0.575, 0.02, 0, 0.29, z)
 		"barrier":        # 3 m concrete safety barrier
-			g.paint(0.34, 0.33, 0.31, 0.92, 0, Geo.Mode.PLAIN, 0.5)
+			g.paint(0.4, 0.39, 0.37, 0.9, 0, Geo.Mode.CONCRETE, 0.5)
 			var bp := [[0.3, 0.0], [0.28, 0.09], [0.13, 0.36], [0.09, 0.84], [-0.09, 0.84], [-0.13, 0.36], [-0.28, 0.09], [-0.3, 0.0]]
 			for k in bp.size() - 1:
 				var p := Vector3(bp[k][0], bp[k][1], 0)
@@ -143,7 +142,7 @@ static func build(kind: String) -> Geo:
 		"rock0", "rock1":
 			_rock(g, 3 if kind == "rock0" else 8)
 		"pole":           # wooden utility pole with a crossarm and insulators
-			g.paint(0.11, 0.08, 0.055, 0.95)
+			g.paint(0.15, 0.11, 0.075, 0.95, 0, Geo.Mode.WOOD)
 			g.limb(Vector3(0, -0.5, 0), Vector3(0, 9.4, 0), 0.16, 0.1, 7)
 			g.box(2.5, 0.13, 0.12, 0, 8.5, 0.12)
 			g.box(1.6, 0.1, 0.1, 0, 7.7, 0.12)
@@ -160,7 +159,7 @@ static func build(kind: String) -> Geo:
 			for z: float in [-3.0, 0.0, 3.0]: g.box(3.6, 0.03, 0.5, 0, 4.63, z)
 			for z: float in [-3.2, 3.2]:
 				g.paint(0.4, -1, -1, 0.5, 0.3).box(0.32, 4.7, 0.32, 0, 2.35, z)
-				g.paint(0.3, 0.3, 0.29, 0.9).box(1.1, 0.2, 2.6, 0, 0.1, z)
+				g.paint(0.3, 0.3, 0.29, 0.9, 0, Geo.Mode.CONCRETE).box(1.1, 0.2, 2.6, 0, 0.1, z)
 				for s: float in [-0.9, 0.9]:
 					g.paint(1, 1, 1, 0.4, 0, Geo.Mode.PAINT, 1.0).box(0.5, 1.6, 0.7, 0, 0.95, z + s)
 					g.paint(0.02, -1, -1, 0.2).box(0.52, 0.4, 0.5, 0, 1.4, z + s)
@@ -186,7 +185,7 @@ static func _rock(g: Geo, seed_: int) -> void:
 			var o := Vector3(sin(ph) * cos(th), cos(ph), sin(ph) * sin(th))
 			var d := 1.0 + 0.34 * nz.fbm(o.x * 1.3 + seed_, o.y * 1.3 + o.z * 1.7, 3) + 0.16 * nz.n2(o.z * 3.0 + seed_, o.x * 3.0)
 			pts.append(o * d * Vector3(1, 0.75, 1))
-	g.paint(1, 1, 1, 0.95, 0, Geo.Mode.PLAIN, 1.0)
+	g.paint(1, 1, 1, 0.92, 0, Geo.Mode.ROCK, 1.0)
 	for j in rows:                      # flat facets read as broken stone
 		for i in seg:
 			var a := j * (seg + 1) + i
@@ -203,7 +202,7 @@ static func _house(g: Geo) -> void:
 	var w := 8.0                        # gable end faces +Z; the porch faces the road (+X)
 	var d := 11.0
 	var h := 3.1
-	g.paint(1, 1, 1, 0.9, 0, Geo.Mode.PLAIN, 1.0).box(w, h + 1.2, d, 0, h * 0.5 - 0.6, 0)
+	g.paint(1, 1, 1, 0.9, 0, Geo.Mode.RENDER, 1.0).box(w, h + 1.2, d, 0, h * 0.5 - 0.6, 0)
 	for s: float in [1.0, -1.0]:
 		var z := s * d * 0.5
 		var a := Vector3(-w * 0.5, h, z)
@@ -211,11 +210,11 @@ static func _house(g: Geo) -> void:
 		var c := Vector3(0, h + 2.5, z)
 		if s > 0.0: g.tri(a, b, c, Vector3.BACK, Vector3.BACK, Vector3.BACK)
 		else: g.tri(b, a, c, Vector3.FORWARD, Vector3.FORWARD, Vector3.FORWARD)
-	g.paint(0.09, 0.075, 0.065, 0.9)
+	g.paint(0.13, 0.1, 0.085, 0.9, 0, Geo.Mode.SHEET)
 	var rl := sqrt(16.0 + 6.25) + 0.6
 	var ra := atan2(2.5, 4.0)
 	for s: float in [1.0, -1.0]: g.box(rl, 0.16, d + 1.0, s * (w * 0.25 + 0.16), h + 1.27, 0, 0, 0, -s * ra)
-	g.paint(0.25, 0.1, 0.07, 0.95).box(0.8, 2.6, 0.8, -1.6, h + 2.2, -2.6)
+	g.paint(0.3, 0.12, 0.08, 0.95, 0, Geo.Mode.BRICK).box(0.8, 2.6, 0.8, -1.6, h + 2.2, -2.6)
 	for q: Array in [[w * 0.5, 1.55, -3.4, 1.2, 1.3], [w * 0.5, 1.55, 3.2, 1.7, 1.3], [-w * 0.5, 1.55, 0.0, 1.4, 1.2]]:
 		g.paint(0.75, 0.74, 0.7, 0.7).box(0.08, q[4] + 0.24, q[3] + 0.24, q[0], q[1], q[2])
 		g.paint(1.0, 0.72, 0.4, 0.12, 0, Geo.Mode.LAMP, 0, 0.5).box(0.1, q[4], q[3], q[0], q[1], q[2])
@@ -225,7 +224,7 @@ static func _house(g: Geo) -> void:
 		g.paint(0.75, 0.74, 0.7, 0.7).box(1.5, 1.5, 0.08, 1.2, 1.55, s * d * 0.5)
 		g.paint(1.0, 0.72, 0.4, 0.12, 0, Geo.Mode.LAMP, 0, 0.35).box(1.26, 1.26, 0.1, 1.2, 1.55, s * d * 0.5)
 	g.paint(0.2, 0.06, 0.04, 0.6).box(0.1, 2.1, 1.0, w * 0.5, 1.05, 0.0)
-	g.paint(0.3, 0.29, 0.27, 0.9).box(1.9, 0.24, d * 0.8, w * 0.5 + 0.9, 0.1, 0)
+	g.paint(0.3, 0.29, 0.27, 0.9, 0, Geo.Mode.WOOD).box(1.9, 0.24, d * 0.8, w * 0.5 + 0.9, 0.1, 0)
 	g.paint(0.09, 0.075, 0.065, 0.9).box(2.3, 0.1, d * 0.84, w * 0.5 + 0.95, 2.75, 0, 0, 0, -0.14)
 	g.paint(0.72, 0.71, 0.67, 0.7)
 	for k in 4: g.box(0.12, 2.6, 0.12, w * 0.5 + 1.75, 1.35, -d * 0.38 + k * d * 0.253)

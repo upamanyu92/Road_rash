@@ -66,8 +66,12 @@ func setup(r: Race, tier_: Dictionary, mats: Dictionary, meshes: Dictionary) -> 
 	var shadow: bool = tier.shadow > 0
 	for p: String in BIKE + RIDER + ["far", "beacon"]: _multi(p, meshes[p], n, shadow and p not in ["screen", "visor"], false)
 	for w: String in ["bat", "machete", "katana", "baton", "chain"]: _multi("w_" + w, meshes["w_" + w], n, shadow, false)
-	if tier.blur > 0:
+	if tier.blur > 0 or mats.has("glint"):
 		for p: String in mm: (mm[p] as MultiMeshInstance3D).material_override = mats.rider
+	if tier.mirror > 0.0 and r.def.wet:
+		# puddles show a field of simple bikes: nobody can tell, and it is a tenth of the triangles in one draw instead of twenty
+		for p: String in mm: if p != "far": (mm[p] as MultiMeshInstance3D).layers = 1
+		_multi("image", meshes.far, n, false, false).layers = Mirror.ONLY
 	var kinds := {}
 	for c in r.traffic.cars: kinds[c.kind] = kinds.get(c.kind, 0) + 1
 	for k: int in kinds:
@@ -367,6 +371,15 @@ func _draw_riders() -> void:
 			bc += 1
 	_count("patch", np)
 	_count("beacon", nb)
+	if mm.has("image"):
+		var im: MultiMesh = mm.image.multimesh
+		var ni := 0
+		for g in near:
+			if not g.on_bike: continue
+			im.set_instance_transform(ni, g.tilt)
+			im.set_instance_custom_data(ni, Color(g.tint, 0))
+			ni += 1
+		_count("image", ni)
 	for w: String in ["bat", "machete", "katana", "baton", "chain"]: _count("w_" + w, weapons.get(w, 0))
 	# the rest of the field
 	var fm: MultiMesh = mm.far.multimesh

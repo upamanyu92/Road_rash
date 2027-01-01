@@ -9,7 +9,11 @@ class Easel:
 	func _draw() -> void: fn.call(self)
 
 
-static func _font() -> Font: return load("res://assets/fonts/teko-700.woff2")
+# A copy of its own: the font the screens use would keep the huge letters drawn here in memory for good.
+static func _font() -> Font:
+	var f := FontFile.new()
+	f.data = (load("res://assets/fonts/teko-700.woff2") as FontFile).data
+	return f
 
 
 # ---------------------------------------------------------------- flora
@@ -160,13 +164,15 @@ static func flora(biome: String, seed_: int, size: int) -> CanvasItem:
 
 
 # ----------------------------------------------------------- road wear
-# 11 m x 30 m of cracks, sealed joints, patches and skid marks. R = how dark, G = how much of the paint is left, B = polish.
-static func road_wear(seed_: int, w: int, h: int) -> CanvasItem:
+# 11 m x 30 m of cracks, sealed joints, patches and skid marks, painted twice with the same strokes: once as colour (R = how dark,
+# G = how much of the paint is left) and once as relief (grey = level). shaders/bake_wear.gdshader joins the two.
+static func road_wear(seed_: int, w: int, h: int, relief := false) -> CanvasItem:
 	var b := Brush.new()
 	var r := Rng.new(seed_)
 	var W := 1100.0            # 1 unit = 1 cm
 	var H := 3000.0
-	b.rect(0, 0, W, H, Color(1, 1, 0))
+	var ink := func(c: Color, up: float) -> Color: return Color(up, up, up, c.a) if relief else c
+	b.rect(0, 0, W, H, ink.call(Color(1, 1, 0), 0.5))
 	var wrap := func(y0: float, y1: float, f: Callable) -> void:
 		for o: float in [-H, 0.0, H]:
 			if y1 + o > -40.0 and y0 + o < H + 40.0: f.call(o)
@@ -177,9 +183,9 @@ static func road_wear(seed_: int, w: int, h: int) -> CanvasItem:
 		var y := r.f() * H
 		var k := 0.62 + r.f() * 0.2
 		wrap.call(y, y + ph, func(o: float) -> void:
-			b.rect(x, y + o, pw, ph, Color(k, 0.25, 0.35, 0.72))
+			b.rect(x, y + o, pw, ph, ink.call(Color(k, 0.25, 0.35, 0.72), 0.5 + (k - 0.72) * 3.0))
 			for e: Array in [[x, y, x + pw, y], [x + pw, y, x + pw, y + ph], [x + pw, y + ph, x, y + ph], [x, y + ph, x, y]]:
-				b.line(e[0], e[1] + o, e[2], e[3] + o, 4.0, Color(0.2, 0.1, 0.8, 0.85)))
+				b.line(e[0], e[1] + o, e[2], e[3] + o, 4.0, ink.call(Color(0.2, 0.1, 0.8, 0.85), 0.68)))
 	for i in 34:               # cracks, every third one sealed with a wide shiny bead
 		var sealed := i % 3 == 0
 		var p := Vector2(r.f() * W, r.f() * H)
@@ -195,11 +201,11 @@ static func road_wear(seed_: int, w: int, h: int) -> CanvasItem:
 				var q := pts[k]
 				var e := pts[k + 1]
 				if q.y + o < -20.0 or q.y + o > H + 20.0: continue
-				if sealed: b.line(q.x, q.y + o, e.x, e.y + o, wd * 2.2, Color(0.5, 0.4, 0.35, 0.35))
-				b.line(q.x, q.y + o, e.x, e.y + o, wd, Color(0.13, 0.08, 0.85 if sealed else 0.0, 0.9))
+				if sealed: b.line(q.x, q.y + o, e.x, e.y + o, wd * 2.2, ink.call(Color(0.5, 0.4, 0.35, 0.35), 0.56))
+				b.line(q.x, q.y + o, e.x, e.y + o, wd, ink.call(Color(0.13, 0.08, 0.0, 0.9), 0.74 if sealed else 0.0))
 				if not sealed and r.f() < 0.12:
 					var bb := a + (1.2 if r.f() < 0.5 else -1.2)
-					b.line(q.x, q.y + o, q.x + cos(bb) * 26.0, q.y + sin(bb) * 26.0 + o, wd * 0.7, Color(0.18, 0.1, 0.0, 0.8))
+					b.line(q.x, q.y + o, q.x + cos(bb) * 26.0, q.y + sin(bb) * 26.0 + o, wd * 0.7, ink.call(Color(0.18, 0.1, 0.0, 0.8), 0.1))
 	for i in 12:               # rubber from hard braking
 		var lane := 275.0 if r.f() < 0.5 else 825.0
 		var x := lane + (r.f() - 0.5) * 240.0
@@ -207,14 +213,16 @@ static func road_wear(seed_: int, w: int, h: int) -> CanvasItem:
 		var len := 200.0 + r.f() * 520.0
 		var bend := (r.f() - 0.5) * 60.0
 		var al := 0.2 + r.f() * 0.22
+		if relief: continue
 		wrap.call(y, y + len, func(o: float) -> void:
-			b.curve(Vector2(x, y + o), Vector2(x + bend, y + len * 0.5 + o), Vector2(x + bend * 1.6, y + len + o), 11.0, 8.0, Color(0.3, 0.55, 0.45, al), 7))
-	for y: float in [H * 0.21, H * 0.68]: b.line(0, y, W, y + (r.f() - 0.5) * 10.0, 3.0, Color(0.25, 0.2, 0.1, 0.8))      # paving joints
+			b.curve(Vector2(x, y + o), Vector2(x + bend, y + len * 0.5 + o), Vector2(x + bend * 1.6, y + len + o), 11.0, 8.0, Color(0.42, 0.55, 0.45, al), 7))
+	for y: float in [H * 0.21, H * 0.68]: b.line(0, y, W, y + (r.f() - 0.5) * 10.0, 3.0, ink.call(Color(0.25, 0.2, 0.1, 0.8), 0.15))      # paving joints
 	for i in 260:              # oil spots and chewing gum
 		var x := r.f() * W
 		var near := exp(-pow((absf(x - 550.0) - 275.0) / 60.0, 2.0))
 		if r.f() > 0.3 + near: continue
-		b.disc(x, r.f() * H, 2.0 + r.f() * 9.0, 2.0 + r.f() * 7.0, r.f() * 3.0, Color(0.4, 0.7, 0.5, 0.15 + r.f() * 0.35))
+		var at := [r.f() * H, 2.0 + r.f() * 9.0, 2.0 + r.f() * 7.0, r.f() * 3.0, 0.15 + r.f() * 0.35]
+		if not relief: b.disc(x, at[0], at[1], at[2], at[3], Color(0.5, 0.7, 0.5, at[4]))
 	var it := b.item(1.0)
 	(it as Node2D).scale = Vector2(w / W, h / H)
 	return it
@@ -244,49 +252,259 @@ static func uv_person(i: int) -> Color: return _uv(i % 16 * 128.0, 0, 128, 256, 
 static func uv_sign(i: int) -> Color: return _uv(i * 256.0, 256, 256, 256)        # chevron L, chevron R, limit, bend, no entry, detour, white, checker
 static func uv_gantry(finish: bool) -> Color: return _uv(1024.0 if finish else 0.0, 512, 1024, 96)
 static func uv_banner(i: int) -> Color: return _uv(i % 4 * 512.0, 608.0 + i / 4 * 128.0, 512, 128)
-static func uv_ad(i: int) -> Color: return _uv(i % 4 * 512.0, 864.0 + i / 4 * 224.0, 512, 224)      # 6 = road closed, 7 = police line
+static func uv_ad(i: int) -> Color: return _uv(i % 4 * 512.0, 864.0 + i / 4 * 224.0, 512, 224)      # 6 = road closed
+static func uv_poster(i: int) -> Color: return _uv(1536.0 + i * 170.0, 1088, 170, 224)
 static func uv_neon(i: int) -> Color: return _uv(i % 6 * 341.0, 1312.0 + i / 6 * 192.0, 341, 192, 4)
-static func uv_shop(i: int) -> Color: return _uv(i % 6 * 341.0, 1696, 341, 352, 3)
+static func uv_fascia(i: int) -> Color: return _uv(i % 6 * 341.0, 1696, 341, 76, 3)
+static func uv_goods(x: float, w: float) -> Color: return _uv(682.0 + 341.0 * x, 1772, 341.0 * w, 138, 3)        # bottles, for vending machines
+# For shaders/shop.gdshader: where the far walls and the window displays start, and the size of one picture.
+const SHOP_BACK := Vector2(0, 1772.0 / PRINT)
+const SHOP_SHOW := Vector2(0, 1910.0 / PRINT)
+const SHOP_PIC := Vector2(341.0 / PRINT, 138.0 / PRINT)
 
 
-static func _text(e: CanvasItem, f: Font, s: String, cx: float, cy: float, px: int, col: Color, max_w: float, slant := 0.0) -> void:
+static func _text(e: CanvasItem, f: Font, s: String, cx: float, cy: float, px: int, col: Color, max_w: float, slant := 0.0, outline := 0) -> void:
 	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
 	var k := minf(1.0, max_w / w)
 	e.draw_set_transform_matrix(Transform2D(Vector2(k, 0), Vector2(-slant, 1), Vector2(cx, cy)))
-	e.draw_string(f, Vector2(-w * 0.5, (f.get_ascent(px) - f.get_descent(px)) * 0.5), s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
+	var at := Vector2(-w * 0.5, (f.get_ascent(px) - f.get_descent(px)) * 0.5)
+	if outline > 0: e.draw_string_outline(f, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, outline, col)
+	else: e.draw_string(f, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
 	e.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
-static func person(b: Brush, x0: float, r: Rng) -> void:
+# Somebody about 1.7 m tall, seen from the front. The last six are out in the rain: coats and umbrellas.
+static func person(b: Brush, x0: float, r: Rng, wet: bool) -> void:
 	var cx := x0 + 64.0
-	var H := 244.0 * (0.8 + r.f() * 0.16)
-	var top := 250.0 - H
+	var H := (244.0 if not wet else 212.0) * (0.84 + r.f() * 0.14)
+	var top := 251.0 - H
 	var skin := Color(r.pick(["#f1c9a5", "#dba77c", "#bd7f55", "#8c5c3c", "#6b432a", "#e9b996"]))
-	var shirt := Brush.hsl(r.f() * 360.0, 35 + r.f() * 50, 28 + r.f() * 45)
-	var pants := Color(r.pick(["#1f2a44", "#2b2b2e", "#4a4f5a", "#3b4a2f", "#5b4a3a", "#20242c", "#6a6f7a"]))
+	var shirt := Brush.hsl(r.f() * 360.0, 30 + r.f() * 45, 26 + r.f() * 36)
+	if wet: shirt = Color(r.pick(["#2c3038", "#4a3a2c", "#7a2420", "#26384a", "#b89a5c", "#3a4434"]))
+	var pants := Color(r.pick(["#1f2a44", "#2b2b2e", "#4a4f5a", "#3b4a2f", "#5b4a3a", "#20242c", "#3a4a66"]))
+	var coat := wet or r.f() < 0.25
+	var step := (r.f() - 0.5) * 0.09
+	var shade := Color(0, 0, 0, 0.26)
 	for s: float in [-1.0, 1.0]:
-		b.line(cx + s * H * 0.045, top + H * 0.54, cx + s * H * 0.05, top + H * 0.94, H * 0.075, pants)
-		b.line(cx + s * H * 0.04, top + H * 0.975, cx + s * H * 0.075, top + H * 0.975, H * 0.04, Color("#121214"))
-	b.line(cx, top + H * 0.25, cx, top + H * 0.48, H * 0.2, shirt)
-	b.line(cx - H * 0.05, top + H * 0.225, cx + H * 0.05, top + H * 0.225, H * 0.1, shirt)
-	b.line(cx + H * 0.05, top + H * 0.26, cx + H * 0.06, top + H * 0.5, H * 0.05, Color(0, 0, 0, 0.16))
-	var sleeve := shirt if r.f() < 0.55 else skin
+		var fx := cx + s * H * 0.045 + s * step * H
+		b.line(cx + s * H * 0.04, top + H * 0.52, fx, top + H * 0.93, H * 0.078, pants if s > 0.0 else pants.darkened(0.25))
+		b.line(cx + s * H * 0.05, top + H * 0.55, fx + H * 0.018, top + H * 0.92, H * 0.022, shade)
+		b.line(fx - H * 0.01, top + H * 0.972, fx + H * 0.03, top + H * 0.975, H * 0.045, Color("#0e0e10"))
+	var hem := 0.66 if coat else 0.49
+	b.line(cx, top + H * 0.25, cx, top + H * hem, H * 0.2, shirt)
+	b.line(cx - H * 0.055, top + H * 0.225, cx + H * 0.055, top + H * 0.225, H * 0.1, shirt)
+	if coat: b.line(cx - H * 0.02, top + H * 0.5, cx + H * 0.02, top + H * 0.66, H * 0.22, shirt)
+	b.line(cx + H * 0.07, top + H * 0.24, cx + H * 0.08, top + H * hem, H * 0.06, shade)
+	b.line(cx, top + H * 0.2, cx, top + H * hem, H * 0.008, Color(0, 0, 0, 0.45))
+	b.line(cx - H * 0.05, top + H * 0.24, cx - H * 0.055, top + H * hem, H * 0.02, Color(1, 1, 1, 0.14))
+	for k in 3: b.line(cx - H * 0.08, top + H * (0.34 + k * 0.06), cx - H * 0.02, top + H * (0.35 + k * 0.06), H * 0.01, Color(0, 0, 0, 0.18))
+	if r.f() < 0.4: b.line(cx - H * 0.09, top + H * 0.2, cx + H * 0.08, top + H * 0.46, H * 0.018, Color("#1a1612"))           # a bag over the shoulder
+	var sleeve := shirt if coat or r.f() < 0.55 else skin
 	for s: float in [-1.0, 1.0]:
-		var up := r.f() < 0.4
-		var hx := cx + s * H * (0.2 if up else 0.15)
-		var hy := top + H * (0.03 if up else 0.5)
-		var ex := cx + s * H * (0.19 if up else 0.15)
-		var ey := top + H * (0.2 if up else 0.36)
-		b.line(cx + s * H * 0.1, top + H * 0.22, ex, ey, H * 0.052, sleeve)
-		b.line(ex, ey, hx, hy, H * 0.045, sleeve)
-		b.disc(hx, hy, H * 0.03, H * 0.03, 0, skin)
+		var hold := wet and s > 0.0
+		var up := not wet and r.f() < 0.4
+		var hx := cx + s * H * (0.2 if up else 0.09 if hold else 0.15)
+		var hy := top + H * (0.03 if up else 0.3 if hold else 0.5)
+		var ex := cx + s * H * (0.19 if up else 0.17 if hold else 0.15)
+		var ey := top + H * (0.2 if up else 0.38 if hold else 0.36)
+		b.line(cx + s * H * 0.1, top + H * 0.22, ex, ey, H * 0.056, sleeve)
+		b.line(ex, ey, hx, hy, H * 0.047, sleeve)
+		if s > 0.0: b.line(cx + H * 0.115, top + H * 0.24, ex + H * 0.012, ey, H * 0.02, shade)
+		b.disc(hx, hy, H * 0.028, H * 0.03, 0, skin)
 		if up and r.f() < 0.45:
 			b.line(hx, hy, hx + s * H * 0.03, hy + H * 0.16, 2.0, Color("#d8d8d8"))
 			b.rect(hx - H * 0.02, hy, s * H * 0.12, H * 0.08, Brush.hsl(r.f() * 360.0, 80, 50))
-	b.line(cx, top + H * 0.13, cx, top + H * 0.18, H * 0.05, skin.darkened(0.15))
-	b.disc(cx, top + H * 0.085, H * 0.056, H * 0.07, 0, skin)
+	b.line(cx, top + H * 0.13, cx, top + H * 0.18, H * 0.05, skin.darkened(0.25))
+	b.disc(cx, top + H * 0.085, H * 0.054, H * 0.07, 0, skin)
+	b.disc(cx + H * 0.024, top + H * 0.09, H * 0.03, H * 0.055, 0, Color(0, 0, 0, 0.16))
+	for s: float in [-1.0, 1.0]: b.disc(cx + s * H * 0.02, top + H * 0.082, H * 0.007, H * 0.006, 0, Color("#1a1210"))
 	var hair := Brush.hsl(r.f() * 360.0, 60, 42) if r.f() < 0.35 else Color(r.pick(["#1b1410", "#3a2a1c", "#111111", "#6b5a48", "#c9b79a"]))
-	b.disc(cx, top + H * 0.055, H * 0.062, H * 0.045, 0, hair)
+	b.disc(cx, top + H * 0.05, H * 0.062, H * 0.045, 0, hair)
+	if r.f() < 0.4: for s: float in [-1.0, 1.0]: b.line(cx + s * H * 0.052, top + H * 0.06, cx + s * H * 0.06, top + H * 0.16, H * 0.03, hair)
+	if wet:                    # umbrella
+		var c := Color(r.pick(["#14161a", "#b81c1c", "#e0c030", "#1c4a8a", "#14161a", "#d84a8a"]))
+		var ux := cx + H * 0.09
+		var uy := top - H * 0.02
+		b.line(ux, top + H * 0.32, ux, uy - H * 0.1, 2.2, Color("#20201f"))
+		for k in 15:
+			var t := k / 14.0 * 2.0 - 1.0
+			b.line(ux, uy - H * 0.14, ux + t * 54.0, uy + H * 0.045 * (1.0 - t * t * 0.1), 9.0, c.darkened(0.16 + 0.2 * absf(t + 0.35)) if k % 2 else c.darkened(0.1 * absf(t + 0.35)))
+		for k in 5: b.disc(ux + (k - 2) * 24.0, uy + H * 0.065, 11, 6, 0, Color(0, 0, 0, 0.35))
+
+
+# The far wall of each shop, 341 x 138 for about 4.6 x 2.5 m.
+static func shop_back(b: Brush, i: int, x: float, y: float, r: Rng) -> void:
+	var w := 341.0
+	var h := 138.0
+	var wall := Color(["#7a2a1c", "#3a2450", "#123c46", "#6a3a24", "#2c5a4a", "#2a2c34"][i])
+	b.rect(x, y, w, h, wall)
+	for k in 5: b.glow(x + 34 + k * 68, y + 8, 60, Color(1, 0.95, 0.85, 0.22))
+	var bottles := func(x0: float, x1: float, base: float, hh: float) -> void:
+		var q := x0
+		while q < x1 - 4.0:
+			var bw := 4.0 + r.f() * 3.5
+			var bh := hh * (0.6 + r.f() * 0.4)
+			var c := Brush.hsl(r.pick([34.0, 40.0, 110.0, 150.0, 190.0, 8.0, 48.0]), 60, 30 + r.f() * 32)
+			b.rect(q, base - bh * 0.68, bw, bh * 0.68, c)
+			b.rect(q + bw * 0.3, base - bh, bw * 0.4, bh * 0.34, c.darkened(0.2))
+			b.rect(q + 0.6, base - bh * 0.46, bw - 1.2, bh * 0.2, Color(1, 0.96, 0.86, 0.75))
+			b.line(q + bw * 0.25, base - bh * 0.64, q + bw * 0.25, base - 2, 0.8, Color(1, 1, 1, 0.35))
+			q += bw + 1.2 + r.f() * 2.0
+	var shelf := func(x0: float, x1: float, at: float) -> void:
+		b.rect(x0, at, x1 - x0, 3.0, Color(0.07, 0.05, 0.04))
+		b.rect(x0, at + 3.0, x1 - x0, 5.0, Color(0, 0, 0, 0.28))
+	match i:
+		0:                         # noodles: menu boards, bowls, a steaming counter
+			for k in 6:
+				b.rect(x + 12 + k * 54, y + 12, 46, 32, Color("#ffe9b8"))
+				b.disc(x + 26 + k * 54, y + 28, 10, 9, 0, Brush.hsl(18 + r.f() * 22, 70, 46))
+				for q in 3: b.rect(x + 40 + k * 54, y + 18 + q * 8, 14, 3, Color("#7a1c10"))
+			for q in 2:
+				shelf.call(x + 8, x + 332, y + 72 + q * 20)
+				for k in 24: b.disc(x + 16 + k * 13.3, y + 68 + q * 20, 5.0, 3.6, 0, Color(r.pick(["#f4f0e4", "#c83a24", "#2c5a8a", "#e8d8b0"])))
+			b.rect(x, y + 106, w, 32, Color("#3a1a10"))
+			b.rect(x, y + 104, w, 4, Color("#c89a5a"))
+			for k in 4:
+				b.disc(x + 50 + k * 80, y + 100, 15, 8, 0, Color("#9aa0a6"))
+				b.glow(x + 50 + k * 80, y + 82, 22, Color(1, 1, 1, 0.35))
+		1:                         # music: guitars on the wall, amplifiers below
+			for k in 9:
+				var gx := x + 22 + k * 37.0
+				var c := Brush.hsl(r.f() * 360.0, 70, 34 + r.f() * 22)
+				b.line(gx, y + 16, gx, y + 56, 3.4, Color("#3a2416"))
+				b.rect(gx - 3.4, y + 9, 7, 10, Color("#20140c"))
+				b.disc(gx, y + 58, 8, 8, 0, c)
+				b.disc(gx, y + 72, 11, 11, 0, c)
+				b.disc(gx, y + 65, 3.0, 3.0, 0, Color("#100c0a"))
+				b.rect(gx - 3, y + 76, 6, 2.4, Color("#d8d8d8"))
+				b.disc(gx - 4, y + 69, 3, 4, 0.5, Color(1, 1, 1, 0.3))
+			for k in 7:
+				b.rect(x + 8 + k * 47, y + 94, 42, 42, Color("#16161a"))
+				b.rect(x + 11 + k * 47, y + 104, 36, 29, Color("#34343c"))
+				for q in 2: b.disc(x + 21 + k * 47 + q * 16, y + 118, 7, 7, 0, Color("#101014"))
+				b.rect(x + 12 + k * 47, y + 97, 34, 4, Color(r.pick(["#c8a44a", "#d83a2a", "#9aa0aa"])))
+		2:                         # liquor: four shelves of bottles, lit from behind
+			for q in 4:
+				b.glow(x + 90, y + 20 + q * 34, 120, Color(0.5, 0.9, 1.0, 0.16))
+				b.glow(x + 260, y + 20 + q * 34, 120, Color(0.5, 0.9, 1.0, 0.16))
+				shelf.call(x + 4, x + 337, y + 31 + q * 34)
+				bottles.call(x + 6, x + 334, y + 31 + q * 34, 25.0)
+		3:                         # pizza: bricks, the oven, a chalk board
+			for q in 14: for k in 16: b.rect(x + k * 22 + (11 if q % 2 else 0) - 8, y + q * 10, 20.5, 8.6, Brush.hsl(14 + r.f() * 8, 48, 24 + r.f() * 11))
+			b.disc(x + 92, y + 84, 62, 52, 0, Color("#5a5650"))
+			b.disc(x + 92, y + 90, 46, 36, 0, Color("#120804"))
+			b.glow(x + 92, y + 98, 44, Color(1.0, 0.45, 0.08, 1.0))
+			b.disc(x + 92, y + 108, 30, 7, 0, Color("#ffd060"))
+			b.rect(x + 40, y + 122, 110, 16, Color("#4a4640"))
+			b.rect(x + 184, y + 12, 140, 66, Color("#14201a"))
+			for q in 6: b.rect(x + 194, y + 20 + q * 9, 50 + r.f() * 60, 3, Color(1, 1, 0.94, 0.75))
+			b.rect(x + 170, y + 104, 171, 34, Color("#7a4a26"))
+			b.rect(x + 170, y + 100, 171, 5, Color("#e0c090"))
+			for k in 5: b.disc(x + 190 + k * 32, y + 97, 13, 4, 0, Color("#e8a040"))
+		4:                         # barber: lit mirrors over a long shelf
+			for q in 12: b.rect(x + q * 29, y + 92, 14.5, 46, Color(1, 1, 1, 0.1))
+			for k in 4:
+				var mx := x + 12 + k * 82.0
+				b.rect(mx, y + 14, 70, 62, Color("#e8d8b0"))
+				b.rect(mx + 5, y + 19, 60, 52, Color("#a8c8c8"))
+				b.line(mx + 14, y + 66, mx + 44, y + 22, 9, Color(1, 1, 1, 0.3))
+				for q in 7: b.glow(mx + 2 + q * 11, y + 15, 7, Color(1, 0.95, 0.8, 1.0))
+				b.disc(mx + 35, y + 54, 9, 11, 0, Color("#3a2a24"))
+			shelf.call(x, x + 341, y + 82)
+			bottles.call(x + 6, x + 334, y + 82, 12.0)
+		_:                         # motorcycle gear: helmets, tyres, jackets
+			for q in 2:
+				shelf.call(x + 6, x + 226, y + 38 + q * 34)
+				for k in 8:
+					var c := Brush.hsl(r.f() * 360.0, 75, 30 + r.f() * 34)
+					b.disc(x + 22 + k * 27, y + 27 + q * 34, 11, 10.5, 0, c)
+					b.disc(x + 26 + k * 27, y + 28 + q * 34, 7.4, 4.2, 0, Color("#0c0e12"))
+					b.disc(x + 18 + k * 27, y + 21 + q * 34, 3.6, 2, -0.5, Color(1, 1, 1, 0.5))
+			for k in 3:
+				var tx := x + 252 + k * 34.0
+				b.disc(tx, y + 34, 17, 24, 0, Brush.hsl(r.f() * 360.0, 60, 30))
+				for z: float in [-1.0, 1.0]: b.line(tx + z * 13, y + 22, tx + z * 18, y + 56, 8, Brush.hsl(0, 0, 14))
+				b.line(tx, y + 14, tx, y + 58, 2, Color(1, 1, 1, 0.4))
+			for k in 11:
+				b.disc(x + 18 + k * 31, y + 112, 15, 23, 0, Color("#0e0e10"))
+				b.disc(x + 18 + k * 31, y + 112, 9, 14, 0, Color("#3a3c42"))
+				b.disc(x + 18 + k * 31, y + 112, 6, 10, 0, Color("#141418"))
+
+
+# What stands right behind the glass, on nothing.
+static func shop_show(b: Brush, i: int, x: float, y: float, r: Rng) -> void:
+	var h := 138.0
+	var fig := func(cx: float, size: float, c: Color) -> void:        # somebody inside, seen against the light
+		b.line(cx, y + h - size * 0.52, cx, y + h - size * 0.8, size * 0.24, c)
+		b.disc(cx, y + h - size * 0.95, size * 0.075, size * 0.1, 0, Color("#2a1a14"))
+		for s: float in [-1.0, 1.0]: b.line(cx + s * size * 0.06, y + h, cx + s * size * 0.05, y + h - size * 0.5, size * 0.1, Color("#14141a"))
+	match i:
+		0:
+			for k in 5:
+				var lx := x + 36 + k * 67.0
+				b.line(lx, y + 4, lx, y + 16, 1.2, Color("#1a1010"))
+				b.glow(lx, y + 27, 26, Color(1.0, 0.25, 0.1, 0.7))
+				b.disc(lx, y + 27, 13, 12, 0, Color("#e8341c"))
+				b.disc(lx, y + 27, 6, 11, 0, Color("#ff8a4a"))
+			for k in 3: fig.call(x + 60 + k * 90.0 + r.f() * 20.0, 96, Brush.hsl(r.f() * 360.0, 40, 26))
+			b.rect(x + 8, y + 112, 325, 7, Color("#5a2c18"))
+			for k in 6: b.line(x + 30 + k * 56, y + 119, x + 30 + k * 56, y + 138, 4, Color("#2a1a12"))
+		1:
+			for k in 3:
+				var gx := x + 60 + k * 74.0
+				var c: Color = [Color("#d8201c"), Color("#e8c030"), Color("#2a7ad8")][k]
+				b.line(gx, y + 30, gx - 2, y + 92, 5, Color("#5a3a20"))
+				b.disc(gx - 2, y + 94, 15, 14, 0, c)
+				b.disc(gx - 3, y + 114, 20, 18, 0, c)
+				b.disc(gx - 3, y + 104, 6, 6, 0, Color("#0c0a0a"))
+			b.disc(x + 290, y + 104, 30, 30, 0, Color("#c8ccd0"))
+			b.disc(x + 290, y + 104, 26, 26, 0, Color("#f0ece0"))
+			for s: float in [-1.0, 1.0]: b.disc(x + 290 + s * 24, y + 62, 17, 4, s * 0.2, Color("#e0b040"))
+		2:
+			for q in 4: for k in 8 - q * 2:
+				var bx := x + 30 + q * 12 + k * 12.0
+				b.rect(bx, y + 112 - q * 26, 8, 24, Brush.hsl(r.pick([36.0, 130.0, 12.0]), 70, 40))
+				b.rect(bx + 2.5, y + 104 - q * 26, 3, 9, Color("#1a2a14"))
+				b.rect(bx + 1, y + 120 - q * 26, 6, 7, Color("#f4ead0"))
+			b.rect(x + 150, y + 40, 84, 56, Color("#e8d020"))
+			b.rect(x + 158, y + 50, 68, 18, Color("#c81c14"))
+			b.rect(x + 164, y + 76, 56, 10, Color("#1a1a1a"))
+			for k in 4: b.rect(x + 244 + k * 22, y + 106, 20, 32, Brush.hsl(28, 46, 26 + k * 3))
+		3:
+			for k in 3:
+				var tx := x + 64 + k * 100.0
+				b.disc(tx, y + 98, 34, 5, 0, Color("#d8302a"))
+				b.line(tx, y + 100, tx, y + 138, 5, Color("#1a1412"))
+				b.disc(tx, y + 94, 15, 3.5, 0, Color("#f0b050"))
+				if k != 1: fig.call(tx + 38, 92, Brush.hsl(r.f() * 360.0, 40, 30))
+			b.rect(x + 130, y + 14, 80, 22, Color("#123a1c"))
+			b.rect(x + 136, y + 20, 68, 10, Color("#f4ece0"))
+		4:
+			for k in 2:
+				var cx := x + 86 + k * 130.0
+				b.rect(cx - 18, y + 84, 38, 24, Color("#a01c18"))
+				b.rect(cx + 12, y + 50, 11, 46, Color("#b8241e"))
+				b.rect(cx - 20, y + 78, 30, 5, Color("#d8d8d8"))
+				b.line(cx, y + 108, cx, y + 130, 8, Color("#c8ccd0"))
+				b.disc(cx, y + 133, 20, 4, 0, Color("#9aa0a6"))
+			fig.call(x + 150, 112, Color("#e8e8e8"))
+			for k in 9: b.line(x + 302, y + 30 + k * 9, x + 318, y + 22 + k * 9, 4.4, Color(["#e02018", "#f4f4f4", "#1c3cb0"][k % 3]))
+			b.rect(x + 300, y + 14, 20, 7, Color("#c8ccd0"))
+			b.rect(x + 300, y + 104, 20, 7, Color("#c8ccd0"))
+		_:
+			for wx: float in [72.0, 196.0]:
+				b.disc(x + wx, y + 108, 27, 27, 0, Color("#0c0c0e"))
+				b.disc(x + wx, y + 108, 18, 18, 0, Color("#7a7e86"))
+				b.disc(x + wx, y + 108, 14, 14, 0, Color("#121216"))
+			b.line(x + 72, y + 108, x + 104, y + 62, 6, Color("#c89a3a"))
+			b.line(x + 196, y + 108, x + 146, y + 96, 8, Color("#9aa0a8"))
+			b.rect(x + 112, y + 78, 44, 32, Color("#2a2c32"))
+			b.line(x + 96, y + 66, x + 150, y + 62, 24, Color("#d81c18"))
+			b.line(x + 150, y + 66, x + 212, y + 52, 11, Color("#1a1a1e"))
+			b.line(x + 206, y + 52, x + 226, y + 46, 8, Color("#d81c18"))
+			b.disc(x + 88, y + 62, 11, 13, 0, Color("#d81c18"))
+			b.glow(x + 80, y + 62, 12, Color(1, 1, 0.9, 0.8))
+			for k in 3: b.disc(x + 262 + k * 28, y + 118 - k * 4, 13, 13, 0, Brush.hsl(k * 120.0, 70, 46))
 
 
 static func prints(size: int) -> CanvasItem:
@@ -294,30 +512,11 @@ static func prints(size: int) -> CanvasItem:
 	var f := _font()
 	var crowd := Brush.new()
 	var r := Rng.new(4109)
-	for i in 16: person(crowd, i * 128.0, r)
+	for i in 16: person(crowd, i * 128.0, r, i >= 10)
 	var shop := Brush.new()
-	for i in 6:                # shop fronts: frame, lit window with stock on the shelves, door
-		var x := i * 341.0
-		var y := 1696.0
-		shop.rect(x, y, 341, 352, Color("#15161a"))
-		var warm := i % 2 == 0
-		var a := Color("#ffd9a0") if warm else Color("#bfe6ff")
-		shop.rect(x + 14, y + 86, 210, 228, a.darkened(0.45))
-		shop.glow(x + 120, y + 120, 170, Color(a, 0.75))
-		for k in 3:
-			var sy := y + 160.0 + k * 52.0
-			shop.rect(x + 14, sy + 30, 210, 4, Color(0, 0, 0, 0.55))
-			var px := x + 20.0
-			while px < x + 214.0:
-				var w := 6.0 + r.f() * 16.0
-				var h := 12.0 + r.f() * 26.0
-				shop.rect(px, sy + 30 - h, minf(w, x + 220 - px), h, Brush.hsl(r.f() * 360.0, 45, 18 + r.f() * 30, 0.8))
-				px += w + 3.0 + r.f() * 6.0
-		shop.rect(x + 246, y + 96, 78, 250, a.darkened(0.6))
-		shop.rect(x + 254, y + 106, 62, 150, a.darkened(0.2))
-		shop.disc(x + 262, y + 280, 5, 5, 0, Color("#d8c890"))
-		for z: Array in [[x + 14, 3, 230], [x + 118, 3, 230], [x + 222, 3, 230]]: shop.rect(z[0], y + 84, z[1], z[2], Color("#0a0a0c"))
-		shop.rect(x, y + 318, 341, 34, Color("#1d1e22"))
+	for i in 6:
+		shop_back(shop, i, i * 341.0, 1772.0, r)
+		shop_show(shop, i, i * 341.0, 1910.0, r)
 	e.fn = func(c: CanvasItem) -> void:
 		var W := Color("#f4f4f0")
 		var K := Color("#111111")
@@ -368,22 +567,54 @@ static func prints(size: int) -> CanvasItem:
 		c.draw_rect(Rect2(1024, 1088, 512, 224), W)
 		for k in 9: c.draw_colored_polygon(PackedVector2Array([Vector2(1024 + k * 57, 1312), Vector2(1024 + k * 57 + 28, 1312), Vector2(1024 + minf(512, k * 57 + 92), 1248), Vector2(1024 + minf(512, k * 57 + 64), 1248)]), Color("#d8321e"))
 		_text(c, f, "ROAD CLOSED", 1280, 1172, 140, K, 470)
-		c.draw_rect(Rect2(1536, 1088, 512, 224), Color("#1a3f9c"))
-		c.draw_rect(Rect2(1536, 1168, 512, 64), Color("#ffd400"))
-		_text(c, f, "POLICE LINE", 1792, 1206, 62, K, 480)
-		for i in 12:           # neon
+		for i in 3:            # posters for the bus shelters
+			var x := 1536.0 + i * 170.0
+			var y := 1088.0
+			c.draw_rect(Rect2(x, y, 170, 224), Color(["#0b0f1e", "#2a0d3a", "#ff8a4a"][i]))
+			match i:
+				0:
+					for g in 6: c.draw_circle(Vector2(x + 85, y + 96), 70.0 - g * 10.0, Color(0.2, 0.9, 1.0, 0.09))
+					c.draw_rect(Rect2(x + 62, y + 36, 46, 118), Color("#14d8c8"))
+					c.draw_rect(Rect2(x + 62, y + 36, 12, 118), Color(1, 1, 1, 0.35))
+					c.draw_rect(Rect2(x + 66, y + 28, 38, 9), Color("#c8d0d8"))
+					_text(c, f, "VOLT", x + 85, y + 98, 46, Color("#07141a"), 42)
+					_text(c, f, "WIDE AWAKE", x + 85, y + 190, 44, Color.WHITE, 150)
+				1:
+					c.draw_circle(Vector2(x + 85, y + 78), 48, Color("#ff3d7a"))
+					for k in 9: c.draw_rect(Rect2(x + k * 19, y + 100 - (k * 37 % 50), 17, 90 + (k * 37 % 50)), Color("#0c0614"))
+					for k in 30: c.draw_rect(Rect2(x + 4 + (k * 53 % 160), y + 90 + (k * 31 % 60), 3, 3), Color("#ffd060"))
+					c.draw_colored_polygon(PackedVector2Array([Vector2(x + 60, y + 224), Vector2(x + 82, y + 130), Vector2(x + 88, y + 130), Vector2(x + 110, y + 224)]), Color("#3a2450"))
+					_text(c, f, "MIDNIGHT", x + 85, y + 24, 40, Color.WHITE, 150)
+					_text(c, f, "RUN", x + 85, y + 200, 62, Color("#ffd060"), 150, 0.2)
+				_:
+					for k in 7: c.draw_rect(Rect2(x, y + k * 20, 170, 21), Color("#ff6a4a").lerp(Color("#ffd27a"), k / 6.0))
+					c.draw_circle(Vector2(x + 85, y + 128), 34, Color("#fff0c0"))
+					c.draw_rect(Rect2(x, y + 132, 170, 92), Color("#0e5a74"))
+					for k in 8: c.draw_rect(Rect2(x + 60 - k * 3, y + 138 + k * 8, 50 + k * 6, 3), Color(1, 0.9, 0.7, 0.6))
+					_text(c, f, "CORAL", x + 85, y + 34, 66, Color("#7a1c30"), 150)
+					_text(c, f, "COAST · 2 H", x + 85, y + 204, 36, Color.WHITE, 150)
+		for i in 12:           # neon: bent tube, so letters are outlines with a white-hot core and a wide coloured halo
 			var x := i % 6 * 341.0
 			var y := 1312.0 + i / 6 * 192.0
 			var col := Color(NEON_COLS[i % 6])
-			c.draw_rect(Rect2(x, y, 341, 192), Color("#08080b"))
-			for g in 5: c.draw_rect(Rect2(x + 16, y + 16, 309, 160), Color(col, 0.1), false, 26.0 - g * 5.0)
-			c.draw_rect(Rect2(x + 16, y + 16, 309, 160), col, false, 6)
-			_text(c, f, NEON_WORDS[i], x + 170, y + 100, 128, col, 276, 0.2)
-			_text(c, f, NEON_WORDS[i], x + 169, y + 99, 128, Color(1, 1, 1, 0.55), 276, 0.2)
-		for i in 6:            # shop fascias, over the shop fronts below
+			c.draw_rect(Rect2(x, y, 341, 192), Color("#060609"))
+			for g in 6: c.draw_rect(Rect2(x + 18, y + 18, 305, 156), Color(col, 0.07 + g * 0.02), false, 34.0 - g * 6.0)
+			c.draw_rect(Rect2(x + 18, y + 18, 305, 156), col, false, 6)
+			c.draw_rect(Rect2(x + 18, y + 18, 305, 156), col.lerp(Color.WHITE, 0.7), false, 2)
+			for g: Array in [[30, 0.07], [20, 0.1], [12, 0.18]]: _text(c, f, NEON_WORDS[i], x + 170, y + 100, 128, Color(col, g[1]), 262, 0.2, g[0])
+			_text(c, f, NEON_WORDS[i], x + 170, y + 100, 128, col.darkened(0.55), 262, 0.2)
+			_text(c, f, NEON_WORDS[i], x + 170, y + 100, 128, col, 262, 0.2, 6)
+			_text(c, f, NEON_WORDS[i], x + 170, y + 100, 128, Color("#0a0a0e"), 262, 0.2)
+			_text(c, f, NEON_WORDS[i], x + 170, y + 100, 128, Color(col, 0.35), 262, 0.2)
+			_text(c, f, NEON_WORDS[i], x + 170, y + 100, 128, col.lerp(Color.WHITE, 0.75), 262, 0.2, 2)
+			_text(c, f, NEON_WORDS[i], x + 170, y + 100, 128, Color(col.darkened(0.3), 0.6), 262, 0.2)
+		for i in 6:            # shop fascias
 			var x := i * 341.0
-			c.draw_rect(Rect2(x + 6, 1704, 329, 66), Color("#0a0a0c"))
-			_text(c, f, SHOPS[i][0], x + 170, 1742, 84, Color(SHOPS[i][1]), 300)
+			c.draw_rect(Rect2(x, 1696, 341, 76), Color("#08080b"))
+			var col := Color(SHOPS[i][1])
+			for g: Array in [[18, 0.1], [9, 0.2]]: _text(c, f, SHOPS[i][0], x + 170, 1739, 84, Color(col, g[1]), 292, 0.0, g[0])
+			_text(c, f, SHOPS[i][0], x + 170, 1739, 84, col.lerp(Color.WHITE, 0.12), 292)
+			for z: float in [1703.0, 1765.0]: c.draw_rect(Rect2(x + 8, z, 325, 3), Color(col, 0.8))
 	var root := Node2D.new()
 	root.add_child(crowd.item(1.0))
 	root.add_child(shop.item(1.0))
