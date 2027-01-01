@@ -58,8 +58,8 @@ func _init() -> void:
 
 
 func _txt(c: CanvasItem, f: Font, s: String, p: Vector2, size_: int, col: Color, align := HORIZONTAL_ALIGNMENT_LEFT, w := -1.0) -> void:
-	c.draw_string_outline(f, p, s, align, w, size_, 3, Color(0, 0, 0, 0.42))
-	c.draw_string(f, p, s, align, w, size_, col)
+	c.draw_string_outline(f, p, s, align, w, size_, 4, Color(0.02, 0.02, 0.03, 0.62))       # has to hold against a bright sky
+	c.draw_string(f, p, s, align, w, size_, Color(col, maxf(col.a, 0.86)))
 
 
 static func skew(c: CanvasItem, r: Rect2, col: Color, k := 0.33) -> void:

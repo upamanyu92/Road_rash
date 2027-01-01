@@ -3,7 +3,7 @@
 class_name TexLab
 extends Node
 
-const VERSION := 3                     # bump when any recipe changes: old caches are then thrown away
+const VERSION := 4                     # bump when any recipe changes: old caches are then thrown away
 
 static var it: TexLab
 static var DIR := U.cache_dir()
@@ -124,19 +124,83 @@ func shade(shader: Shader, w: int, h: int, params := {}, hdr := false) -> Image:
 	return await shot(r, w, h, true, hdr)
 
 
-func _noise(mode: int, size: int) -> Image:
-	return await shade(load("res://shaders/bake_noise.gdshader"), size, size, {"mode": mode, "size": float(size)})
+# ------------------------------------------------------- PBR materials
+# Each one is a height field: shaders/bake_mat.gdshader draws height, roughness and tone, shaders/bake_pbr.gdshader derives slope
+# and occlusion from the height. The first twelve share one texture array, `tex.mats`, in this order.
+enum { BRICK, ASHLAR, STUCCO, CLADDING, PAVING, GRAVEL, GRASS, EARTH, CONCRETE, WOOD, STEEL, ROCK, ASPHALT, LEATHER, PAINT }
+const MATS := [           # name, size of a tile in metres, height range in metres, how dark the hollows get
+	["brick", Vector2(1.92, 1.74), 0.014, 1.0], ["ashlar", Vector2(2.4, 2.4), 0.034, 0.9], ["stucco", Vector2(3.0, 3.0), 0.014, 1.0], ["cladding", Vector2(2.0, 2.0), 0.03, 0.7],
+	["paving", Vector2(2.4, 2.4), 0.018, 1.0], ["gravel", Vector2(1.2, 1.2), 0.016, 1.0], ["grass", Vector2(1.8, 1.8), 0.016, 1.0], ["earth", Vector2(3.0, 3.0), 0.03, 1.0],
+	["concrete", Vector2(2.0, 2.0), 0.009, 1.0], ["wood", Vector2(1.2, 1.2), 0.008, 1.0], ["steel", Vector2(1.5, 1.5), 0.005, 1.0], ["rock", Vector2(4.0, 4.0), 0.06, 0.9],
+	["asphalt", Vector2(2.4, 2.4), 0.009, 0.8], ["leather", Vector2(1.0, 1.0), 0.0045, 0.8], ["paint", Vector2(1.0, 1.0), 0.0012, 0.0],
+]
 
 
-# Tiling noise and the four materials built on it. Low skips the normal maps, so half-size is plenty there.
+func _target(item: CanvasItem, w: int, h: int, hdr: bool) -> SubViewport:
+	var vp := SubViewport.new()
+	vp.size = Vector2i(w, h)
+	vp.disable_3d = true
+	vp.transparent_bg = true
+	vp.use_hdr_2d = hdr
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	vp.add_child(item)
+	add_child(vp)
+	return vp
+
+
+static func _rect(shader: String, w: int, h: int, params: Dictionary) -> ColorRect:
+	var r := ColorRect.new()
+	r.size = Vector2(w, h)
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/%s.gdshader" % shader)
+	for k: String in params: m.set_shader_parameter(k, params[k])
+	r.material = m
+	return r
+
+
+# Bake any number of materials in two steps of the GPU: all the heights, then all the slopes.
+func _bake(which: Array, size: int) -> Array[Image]:
+	var high: Array[SubViewport] = []
+	var done: Array[SubViewport] = []
+	for i: int in which: high.append(_target(_rect("bake_mat", size, size, {"mode": i, "size": float(size)}), size, size, true))
+	for k in 2: await RenderingServer.frame_post_draw
+	for k in which.size():
+		var m: Array = MATS[which[k]]
+		done.append(_target(_rect("bake_pbr", size, size, {"t_h": high[k].get_texture(), "size": Vector2(size, size), "steep": Vector2(m[2], m[2]) / (m[1] as Vector2) * size, "cavity": m[3]}), size, size, false))
+	for k in 2: await RenderingServer.frame_post_draw
+	var out: Array[Image] = []
+	for v in done: out.append(v.get_texture().get_image())
+	for v in high + done: v.queue_free()
+	return out
+
+
+# `size` is that of the road's own texture; the shared array has half of it. Low uses no slopes, so half again is plenty there.
 func materials(size: int) -> void:
-	await fetch("noise", func() -> Image: return await _noise(0, 512))
-	await fetch("asphalt%d" % size, func() -> Image: return await _noise(1, size))
-	await fetch("brick%d" % size, func() -> Image: return await _noise(2, size))
-	await fetch("leather", func() -> Image: return await _noise(3, 512))
-	await fetch("paint", func() -> Image: return await _noise(4, 512))
-	await fetch("ground", func() -> Image: return await _noise(5, 512))
+	await fetch("noise", func() -> Image: return await shade(load("res://shaders/bake_noise.gdshader"), 512, 512, {"size": 512.0}))
+	await fetch("asphalt%d" % size, func() -> Image: return (await _bake([ASPHALT], size))[0])
+	for k: int in [LEATHER, PAINT]: await fetch(MATS[k][0], func() -> Image: return (await _bake([k], 512))[0])
+	var key := "mats%d" % (size / 2)
+	if not tex.has(key):
+		var ims: Array[Image] = []
+		for k in ASPHALT: ims.append(_load("%s_%s" % [key, MATS[k][0]]))
+		if ims.has(null):
+			ims = await _bake(range(ASPHALT), size / 2)
+			for k in ASPHALT:
+				ims[k].generate_mipmaps()
+				_store("%s_%s" % [key, MATS[k][0]], ims[k])
+			baked += ASPHALT
+		else: loaded += ASPHALT
+		var t := Texture2DArray.new()
+		t.create_from_images(ims)
+		tex[key] = t
 	if not meta.has("puddles"): meta.puddles = _puddle_levels((tex.noise as ImageTexture).get_image())
+
+
+# One over the tile size of every shared material: what a shader multiplies metres by.
+static func scales() -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for k in ASPHALT: out.append(Vector2.ONE / (MATS[k][1] as Vector2))
+	return out
 
 
 # --------------------------------------------------------------- puddles

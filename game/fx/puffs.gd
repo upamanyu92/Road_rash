@@ -51,7 +51,7 @@ var k := 1.0                    # unlit smoke is darker at night
 func setup(def: Dictionary, tier: Dictionary) -> void:
 	soft = Pool.new(self, tier.particles, false)
 	glow = Pool.new(self, tier.particles, true)
-	var gain: float = def.exposure / 0.6
+	var gain: float = Look.gain(def)
 	dust = U.lin(def.dust)
 	k = (0.22 if def.night else 1.0) * gain * 1.1
 

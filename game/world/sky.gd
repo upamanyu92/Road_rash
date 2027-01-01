@@ -9,6 +9,10 @@ var bolt: DirectionalLight3D
 var sun_dir: Vector3
 var gain := 1.0
 var on_thunder := Callable()
+var look: Dictionary
+
+var _clock := 0.0
+var _floor := INF
 
 var _vp: Array[SubViewport] = []
 var _flash := 0.0
@@ -22,12 +26,13 @@ static func _v(c: Color) -> Vector3: return Vector3(c.r, c.g, c.b)
 
 func setup(d: Dictionary, tier: Dictionary) -> void:
 	def = d
-	gain = def.exposure / 0.6
+	gain = Look.gain(def)
+	look = Look.of(d)
 	var el := deg_to_rad(def.sky.elev)
 	var az := deg_to_rad(def.sky.azim)
 	sun_dir = Vector3(sin(az) * cos(el), sin(el), cos(az) * cos(el))
 	var night: bool = def.night
-	var p := {"night": 1 if night else 0, "gain": gain, "sun": sun_dir, "seed": float(int(def.seed) % 97), "haze": _v(U.lin(def.fog.color))}
+	var p := {"night": 1 if night else 0, "gain": gain, "sun": sun_dir, "seed": float(int(def.seed) % 97), "stars": 0.0 if def.rain else 1.0, "haze": _v(U.lin(look.get("air", def.fog.color)))}
 	if night:
 		p.zenith = _v(U.lin(def.sky.zenith))
 		p.horizon = _v(U.lin(def.sky.horizon))
@@ -36,7 +41,9 @@ func setup(d: Dictionary, tier: Dictionary) -> void:
 		p.haze_k = 0.6
 	else:
 		var tr := Vector3(5.804542996261093e-6, 1.3562911419845635e-5, 3.0265902468824876e-5)
-		p.beta_r = tr * float(def.sky.rayleigh)
+		var blue: Array = look.get("blue", [def.sky.rayleigh, 1.0])
+		p.beta_r = tr * float(blue[0])
+		p.day_k = blue[1]
 		p.beta_m = Vector3(1.8399918514433978e14, 2.7798023919660528e14, 4.0790479543861094e14) * (0.434 * 0.2 * float(def.sky.turbidity) * 10e-18 * float(def.sky.mie))
 		p.sun_e = 1000.0 * maxf(0.0, 1.0 - exp(-((1.6110731556870734 - acos(sun_dir.y)) / 1.5)))
 		p.mie_g = def.sky.mieG
@@ -76,24 +83,15 @@ func setup(d: Dictionary, tier: Dictionary) -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_sky_contribution = 1.0
-	env.ambient_light_energy = def.envI
+	env.ambient_light_energy = def.envI * look.get("fill", 1.0)
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.fog_enabled = true
-	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_light_color = Color(def.fog.color)
-	env.fog_light_energy = gain
-	env.fog_density = 1.0
-	env.fog_depth_curve = 1.0
-	env.fog_depth_begin = def.fog.near
-	env.fog_depth_end = def.fog.far
-	env.fog_sky_affect = 0.0
-	env.fog_sun_scatter = 0.0
+	env.fog_enabled = false                           # every shader does its own: shaders/fog.gdshaderinc, fed by weather()
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_white = 2.0
 	_we.environment = env
 	add_child(_we)
 	sun.light_color = Color(def.sun.color)
-	sun.light_energy = def.sun.intensity / PI * gain
+	sun.light_energy = def.sun.intensity / PI * gain * look.get("fill", 1.0)
 	sun.light_angular_distance = 0.0
 	sun.look_at_from_position(sun_dir * 100.0, Vector3.ZERO, Vector3.UP if absf(sun_dir.y) < 0.98 else Vector3.RIGHT)
 	var grey: bool = def.rain and not night            # overcast: no hard glint and no cast shadows
@@ -118,14 +116,34 @@ func setup(d: Dictionary, tier: Dictionary) -> void:
 		add_child(bolt)
 
 
-# Fog banks drift along the route, so visibility keeps changing through a race.
-func weather(s: float) -> void:
+# Fog banks drift along the route, so visibility keeps changing through a race. `y` = height of the road here.
+func weather(s: float, y: float, dt: float) -> void:
+	_clock += dt
+	_floor = y if _floor == INF or absf(y - _floor) > 40.0 else U.damp(_floor, y, 0.8, dt)
 	var dy: Dictionary = def.dyn
+	var f := 1.0
+	var thick := 1.0
 	if dy.fog:
 		var k := 0.5 + 0.5 * sin(s / dy.period * TAU + def.seed)
-		var f: float = 1.0 - dy.fog * k * k
-		env.fog_depth_begin = def.fog.near * f
-		env.fog_depth_end = def.fog.far * f
+		f = 1.0 - dy.fog * k * k
+		thick = 0.7 + 1.1 * dy.fog * k * k + 0.3 * k
+	var near: float = def.fog.near * f
+	var far: float = def.fog.far * f
+	var c := _v(U.lin(look.get("air", def.fog.color))) * gain
+	var m: Array = look.mist
+	var sc: Vector3 = _v(U.lin(def.sun.color)) * (look.sun[0] * gain * (1.0 + _flash * 2.0))
+	var g := RenderingServer
+	g.global_shader_parameter_set("fog_dist", Vector4(near, 1.0 / (far - near), m[0] * thick, 1.0 / m[1]))
+	g.global_shader_parameter_set("fog_col", Vector4(c.x, c.y, c.z, _floor - m[2]))
+	g.global_shader_parameter_set("fog_sun", Vector4(sc.x, sc.y, sc.z, look.sun[1]))
+	g.global_shader_parameter_set("fog_dir", Vector4(sun_dir.x, sun_dir.y, sun_dir.z, _clock))
+	if look.has("low"):
+		var l: Color = look.low[0]
+		g.global_shader_parameter_set("fog_low", Vector4(l.r, l.g * l.g, l.b * l.b, 0) * (look.low[1] * gain) + Vector4(0, 0, 0, 1.0 / look.low[2]))
+	else: g.global_shader_parameter_set("fog_low", Vector4(0, 0, 0, 0.1))
+
+
+func eye(y: float) -> void: RenderingServer.global_shader_parameter_set("fog_eye", y)
 
 
 # 0.1 .. 1: how hard it is raining at this point of the route.
@@ -149,4 +167,4 @@ func update(dt: float) -> void:
 		bolt.visible = _flash > 0.0
 		bolt.light_energy = f * 1.6 * gain
 		env.background_energy_multiplier = 1.0 + f * 1.6
-		env.ambient_light_energy = def.envI * (1.0 + f * 1.2)
+		env.ambient_light_energy = def.envI * look.get("fill", 1.0) * (1.0 + f * 1.2)

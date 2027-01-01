@@ -13,7 +13,7 @@ Redline Riot: Moto Combat Race
 Race 24 levels, snatch weapons, fight rivals. 2–4 players over Bluetooth.
 ```
 
-## Full description (2199/4000)
+## Full description (2294/4000)
 ```
 REDLINE RIOT is a 3D motorcycle combat racer in the spirit of the 90s bike-brawling classics. Ten riders, open roads with two-way traffic, and nothing in the rulebook that says you can't swing at the guy beside you.
 
@@ -32,6 +32,7 @@ Host or join a race for 2 to 4 riders over Bluetooth. One phone hosts, the other
 FEELS LIKE RACE DAY
 - Riders with believable bodies: they tuck in at speed, hang off the bike in corners, wind up a swing and get thrown clear when knocked off
 - Five-light start, painted grid, grandstands and sponsor boards, kerbs and straw bales on the bends
+- Neon mirrored in wet streets, rain and drifting mist, and a light of its own for every level
 - Slipstream tow, nitro, wet-road handling and a classification sheet at the flag
 - Dodge two-way traffic, crashes and motorcycle police
 - Touch, gamepad and keyboard controls, with a dedicated GAS button or automatic throttle
@@ -42,8 +43,8 @@ Redline Riot contains cartoon-style combat violence, including weapons. Not for 
 
 ## What's new (≤500 characters)
 ```
-• Rebuilt from the ground up as a native Android game, with far richer graphics.
-• Real reflections in the puddles, neon that glows, light shafts in the rain, and a chain that swings like one.
+• Rebuilt as a native Android game with a new look: detailed bikes, riders, cars and streets, lit shop windows, neon and mist.
+• On faster phones: true reflections in wet roads, sun shafts and rain on the lens.
 • New: tilt steering, vibration and a reduced-motion option.
 • Your career, bikes, weapons and control layout carry over.
 • In multiplayer, everyone needs this version.

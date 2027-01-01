@@ -3,7 +3,7 @@ class_name World
 extends Node3D
 
 const BEHIND := 130.0
-const REFLECTED := ["cube", "facade", "lamp", "signal", "print", "halo", "far0", "house", "pumps", "pole", "awning", "shelter", "police"]      # what puddles show
+const REFLECTED := ["cube", "facade", "lamp", "signal", "print", "halo", "far0", "house", "pumps", "pole", "awning", "shelter", "police", "shop", "front0", "door", "bulb", "truss", "park0", "park1", "park2", "butte", "barn", "silo", "turbine", "mast"]      # what puddles show
 
 var track: Track
 var def: Dictionary
@@ -33,6 +33,7 @@ class Chunk:
 	var ci := -1
 	var road := MeshInstance3D.new()
 	var edge := MeshInstance3D.new()
+	var clutter := MeshInstance3D.new()
 	var mm := {}                     # type -> MultiMeshInstance3D
 	var lamps: Array[Vector3] = []
 	var buckets: Array[int] = []
@@ -42,10 +43,16 @@ class Chunk:
 static func textures(lab: TexLab, d: Dictionary, tier_: Dictionary) -> void:
 	await lab.materials(tier_.tex)
 	var lo: bool = tier_.tex <= 512
-	await lab.fetch("wear%d" % (0 if lo else 1), func() -> Image: return await lab.shot(Paint.road_wear(731, 512 if lo else 1024, 1024 if lo else 2048), 512 if lo else 1024, 1024 if lo else 2048))
+	await lab.fetch("wear%d" % (0 if lo else 1), func() -> Image: return await _wear(lab, 512 if lo else 1024))
 	await lab.fetch("print%d" % tier_.print, func() -> Image: return await _prints(lab, tier_.print))
 	var fs := 2048 if tier_.print > 1024 else 1024
 	await lab.fetch("flora_%s_%d" % [d.biome, fs], func() -> Image: return await Flora.bake(lab, d.biome, {"forest": 11, "coast": 12, "desert": 13, "city": 14}[d.biome], fs))
+
+
+static func _wear(lab: TexLab, w: int) -> Image:
+	var t := []
+	for k in 2: t.append(ImageTexture.create_from_image(await lab.shot(Paint.road_wear(731, w, w * 2, k == 1), w, w * 2)))
+	return await lab.shade(load("res://shaders/bake_wear.gdshader"), w, w * 2, {"t_wear": t[0], "t_relief": t[1], "size": Vector2(w, w * 2)})
 
 
 static func _prints(lab: TexLab, size: int) -> Image:
@@ -64,41 +71,58 @@ func setup(t: Track, tier_: Dictionary, lab: TexLab, r: Race) -> void:
 	_lab = lab
 	_n = ChunkBuild.count(t)
 	var night: bool = def.night
-	var gain: float = def.exposure / 0.6
+	var gain: float = Look.gain(def)
 	var n: bool = tier.normals
 	var wet: bool = def.wet
-	var lamp := Vector3(1.0, 0.56, 0.24) * (2.6 * gain) if def.city and night else Vector3.ZERO
+	var lit: bool = def.city and night
+	var lamp := Vector3(1.0, 0.56, 0.24) * (2.6 * gain) if lit else Vector3.ZERO
 	var rd := ["EDGE %s" % ("0.0" if def.city else "0.85")]
 	if n: rd.append("NORMALS")
 	if wet: rd.append("WET")
 	if wet and n: rd.append("RIPPLES")
-	if tier.mirror > 0.0 and wet: rd.append("MIRROR")
-	if def.city and night: rd.append("LAMPS")
+	if tier.mirror > 0.0 and wet: rd.append_array(["MIRROR", "MTAPS %s" % ("7.0" if tier.msaa > 2 else "4.0")])
+	if lit: rd.append("LAMPS")
+	var glint: bool = tier.glint and wet and night
+	if glint: rd.append("GLINT")
 	var tx := lab.tex
 	var fs := 2048 if tier.print > 1024 else 1024
 	var grav: Color = track.pal.gravel
+	var shared: Texture2DArray = tx["mats%d" % (tier.tex / 2)]
 	mats.road = Mats.make("road", rd, {"t_asphalt": tx["asphalt%d" % tier.tex], "t_wear": tx["wear%d" % (0 if tier.tex <= 512 else 1)], "t_noise": tx.noise, "gravel": Vector3(grav.r, grav.g, grav.b), "lamp": lamp,
 		"base": Vector3(0.05, 0.052, 0.057) if wet or def.city else Vector3(0.075, 0.074, 0.074), "level": lab.puddle_level(TexLab.PUDDLE_SHARE)})
 	var gd := []
 	if n: gd.append("NORMALS")
 	if wet: gd.append("WETGROUND")
-	if def.city and night: gd.append("LAMPS")
-	mats.ground = Mats.make("ground", gd, {"t_ground": tx.ground, "t_noise": tx.noise, "lamp": lamp, "wet": 0.8 if wet else 0.0,
-		"kind": {"forest": Vector4(1, 0, 0, 0), "coast": Vector4(0.8, 0.2, 0, 0), "desert": Vector4(0, 1, 0, 0), "city": Vector4(0, 0, 1, 0)}[def.biome], "edge_kind": Vector4(0, 0, 1, 0) if def.city else Vector4(0, 0, 0, 1)})
+	if lit: gd.append("LAMPS")
+	if not def.city and n: gd.append("STEEP")
+	var tile := func(k: int) -> Vector2: return Vector2(k, TexLab.MATS[k][1].x)
+	mats.ground = Mats.make("ground", gd, {"t_mats": shared, "t_noise": tx.noise, "lamp": lamp, "wet": 0.8 if wet else 0.0, "rock": SkyRig._v(track.pal.rock),
+		"bright": 0.78 if def.biome == "desert" else 1.0,
+		"open_mat": tile.call({"forest": TexLab.GRASS, "coast": TexLab.GRASS, "desert": TexLab.EARTH, "city": TexLab.EARTH}[def.biome]), "edge_mat": tile.call(TexLab.PAVING if def.city else TexLab.GRAVEL)})
 	var skins := RiderMesh.SKINS.map(func(h: String) -> Vector3: return SkyRig._v(U.lin(h)))
-	mats.solid = Mats.make("solid", ["NORMALS"] if n else [], {"skins": skins, "t_leather": tx.leather, "t_paint": tx.paint, "u_head": 1.0 if night else 0.55, "u_tail": 1.0 if night else 0.7, "u_lamp": 1.0 if night else 0.0})
-	mats.rider = mats.solid.duplicate()
-	mats.rider.shader = Mats.shader("solid", ["STENCIL"] + (["NORMALS"] if n else []))
+	var sd := ["NORMALS"] if n else []
+	if def.rain and tier.mirror > 0.0: sd.append("DROPS")
+	var sp := {"skins": skins, "t_leather": tx.leather, "t_paint": tx.paint, "t_mats": shared, "u_head": 1.0 if night else 0.55, "u_tail": 1.0 if night else 0.7, "u_lamp": 1.0 if night else 0.0}
+	mats.solid = Mats.make("solid", sd, sp)
+	mats.rider = Mats.make("solid", ["STENCIL"] + sd, sp)
+	mats.prop = Mats.make("solid", ["LAMPS"] + (["STENCIL"] if glint else []) + sd, sp.merged({"lamp": lamp})) if lit else mats.solid
+	if def.city: mats.welded = Mats.make("solid", ["WELDED"] + (["LAMPS"] if lit else []) + (["STENCIL"] if glint else []) + sd, sp.merged({"lamp": lamp}))
 	var bl: Color = Color(def.sun.color).srgb_to_linear() * (0.0 if night else 0.35)
 	mats.flora = Mats.make("flora", ["TRANSLUCENT"] if n and not night else [], {"t_atlas": tx["flora_%s_%d" % [def.biome, fs]], "back_light": Vector3(bl.r, bl.g, bl.b)})
-	mats.print = Mats.make("print", [], {"t_print": tx["print%d" % tier.print], "u_glow": 1.0 if night else 0.5})
-	mats.decal = Mats.make("decal", [], {"t_print": tx["print%d" % tier.print]})
+	if tier.turf > 0 and not def.city: mats.turf = Mats.make("turf", ["TRANSLUCENT"] if n and not night else [], {"back_light": Vector3(bl.r, bl.g, bl.b) * 0.55, "reach": tier.small * 0.36})
+	var pics: Texture2D = tx["print%d" % tier.print]
+	mats.print = Mats.make("print", [], {"t_print": pics, "u_glow": 1.0 if night else 0.5})
+	if tier.glint and wet and night: mats.glint = Mats.make("glint", [], {"t_print": pics, "t_noise": tx.noise})
+	mats.decal = Mats.make("decal", ["NORMALS"] if n else [], {"t_print": pics})
 	mats.halo = Mats.make("halo", [], {"u_amount": 1.0 if not tier.bloom else 0.45})
-	var fd := []
-	if n: fd.append("NORMALS")
-	if wet: fd.append("WETGROUND")
-	if def.city and night: fd.append("LAMPS")
-	mats.facade = Mats.make("facade", fd, {"t_brick": tx["brick%d" % tier.tex], "t_noise": tx.noise, "u_lit": 1.5 if night else 0.1, "lamp": lamp, "wet": 1.0 if wet else 0.0})
+	if def.city:
+		var fd := []
+		if n: fd.append("NORMALS")
+		if wet: fd.append("WETGROUND")
+		if lit: fd.append("LAMPS")
+		mats.facade = Mats.make("facade", fd, {"t_mats": shared, "t_noise": tx.noise, "u_lit": 1.5 if night else 0.1, "u_day": 0.0 if night else 0.05 * gain, "lamp": lamp, "wet": 1.0 if wet else 0.0})
+		mats.shop = Mats.make("shop", ["NORMALS"] if n else [], {"t_print": pics, "u_glow": 1.0 if night else 0.5, "u_day": 0.0 if night else 0.06 * gain, "back0": Paint.SHOP_BACK, "show0": Paint.SHOP_SHOW, "pic": Paint.SHOP_PIC})
+		mats.spill = Mats.make("spill", [], {"t_mats": shared})
 	_types()
 	_tile_table()
 	if def.sea:
@@ -122,32 +146,56 @@ func setup(t: Track, tier_: Dictionary, lab: TexLab, r: Race) -> void:
 
 
 func _types() -> void:
+	ChunkBuild.loose = {}
 	var view: float = tier.view
 	var near: float = tier.near
 	var small: float = tier.small
-	var solid: Material = mats.solid
+	var solid: Material = mats.prop
 	var add := func(name_: String, m: Mesh, colors: bool, begin: float, end: float, shadow: bool, grow: float, high := 14.0) -> void:
-		types[name_] = {"mesh": m, "colors": colors, "begin": begin, "end": end, "shadow": shadow, "grow": grow, "high": high, "mirror": name_ in REFLECTED or name_.begins_with("t_")}
-	var cube := Props.build("cube").mesh(solid)
-	add.call("cube", cube, false, 0.0, view + 100.0, true, 26.0, 150.0)
-	add.call("bit", cube, false, 0.0, small * 1.5, false, 12.0)
-	add.call("wire", cube, false, 0.0, small * 2.2, false, 18.0, 18.0)
-	for k: String in ["rail", "post", "fence", "bale", "barrier", "cone", "hydrant", "bin", "bench", "pit", "gate"]: add.call(k, Props.build(k).mesh(solid), false, 0.0, small * (2.4 if k in ["rail", "barrier"] else 1.0), k in ["bale", "barrier", "bench", "rail"], 16.0)
-	for k: String in ["lamp", "signal", "pole", "tank", "pumps", "house"]: add.call(k, Props.build(k).mesh(solid), false, 0.0, view if k != "tank" else view * 0.7, k != "tank", 44.0, 60.0)
+		types[name_] = {"mesh": m, "colors": colors, "begin": begin, "end": end, "shadow": shadow, "grow": grow, "high": high, "mirror": name_ in REFLECTED or name_.begins_with("t_"),
+			"framed": def.city and def.night and m.surface_get_material(0) in [mats.prop, mats.get("facade")]}
+	add.call("cube", Props.build("cube").mesh(solid), false, 0.0, view + 100.0, true, 60.0, 170.0)
+	add.call("bit", Props.build("bit").mesh(solid), false, 0.0, small * 1.9, false, 18.0, 18.0)
+	for k: String in ["rail", "post", "fence", "bale", "barrier", "cone", "gate"]: add.call(k, Props.build(k).mesh(solid), false, 0.0, small * (2.4 if k in ["rail", "barrier"] else 1.0), k in ["bale", "barrier", "bench", "rail"], 16.0)
+	for k: String in ["lamp", "signal", "pole", "tank", "pumps", "house"]: add.call(k, Props.build(k).mesh(solid), false, 0.0, view * {"lamp": 0.5, "signal": 0.6, "tank": 0.7}.get(k, 1.0), k != "tank", 44.0, 60.0)
 	for k: String in ["rock0", "rock1"]: add.call(k, Props.build(k).mesh(solid), false, 0.0, view * 0.6, true, 115.0, 60.0)
-	for k: String in ["shelter", "escape", "awning"]: add.call(k, Props.build(k).mesh(solid), false, 0.0, small * 1.7, k != "escape", 20.0, 40.0)
-	add.call("police", _police().mesh(solid), false, 0.0, small * 2.0, false, 30.0)
+	add.call("truss", Street.build("truss").mesh(solid), false, 0.0, small * 2.4, false, 18.0)
+	add.call("stud", Street.build("stud").mesh(solid), false, 0.0, small * 0.8, false, 8.0)
+	add.call("bulb", Street.build("bulb").mesh(solid), false, 0.0, small * 2.2, false, 18.0, 18.0)
+	if not def.city:
+		for k: String in {"desert": ["butte", "windpump", "mast"], "forest": ["logs", "mast", "barn"], "coast": ["barn", "silo", "turbine", "boat", "lighthouse"]}[def.biome]:
+			add.call(k, Land.build(k).mesh(solid), false, 0.0, view + 60.0 if k != "logs" else small * 1.6, k in ["barn", "logs"], 540.0 if k == "boat" else 300.0, 100.0)
+	if def.city:
+		for k: String in ["escape", "awning"]: add.call(k, Props.build(k).mesh(solid), false, 0.0, small * 1.7, k != "escape", 20.0, 40.0)
+		add.call("cornice", Street.build("cornice").mesh(solid), false, 0.0, small * 1.3, false, 22.0, 90.0)
+		add.call("front", Street.build("front").mesh(solid), false, 0.0, small * 0.85, true, 22.0, 20.0)
+		add.call("front0", Street.build("front0").mesh(solid), false, small * 0.85, small * 2.6, false, 22.0, 20.0)
+		for k: String in ["trim", "balcony", "pipe", "ac"]: add.call(k, Street.build(k).mesh(solid), false, 0.0, small * (1.0 if k != "balcony" else 1.4), false, 22.0, 70.0)
+		for k: String in ["hydrant", "bin", "bench", "pit", "shelter"]: ChunkBuild.loose[k] = Props.build(k).mesh().surface_get_arrays(0)
+		for k: String in ["door", "heap", "vend", "tub", "bollards"]: ChunkBuild.loose[k] = Street.build(k).mesh().surface_get_arrays(0)
+		for k in 3: add.call("park%d" % k, Street.parked(["sedan", "hatch", "van"][k]).mesh(solid), false, 0.0, small * 1.6, true, 16.0)
+		add.call("police", _police().mesh(solid), false, 0.0, small * 2.0, false, 30.0)
+		var sq := QuadMesh.new()
+		sq.material = mats.shop
+		add.call("shop", sq, true, 0.0, view * 0.5, false, 22.0, 20.0)
+		add.call("spill", _flat(mats.spill), true, 0.0, small * 1.3, false, 20.0)
+		add.call("facade", _facade(mats.facade), true, 0.0, view + 200.0, false, 90.0, 170.0)
+		var sh := PlaneMesh.new()
+		sh.size = Vector2.ONE
+		sh.material = Mats.make("blob", [], {"u_dark": 0.5})
+		add.call("shade", sh, false, 0.0, small, false, 12.0)
 	var q := QuadMesh.new()
 	q.material = mats.print
-	add.call("print", q, true, 0.0, view * 0.8, false, 26.0, 40.0)
+	add.call("print", q, true, 0.0, view * 0.7, false, 26.0, 40.0)
 	var h := QuadMesh.new()
 	h.size = Vector2(2, 2)
 	h.material = mats.halo
 	add.call("halo", h, false, 0.0, view, false, 30.0, 40.0)
 	add.call("decal", _flat(mats.decal), true, 0.0, small, false, 8.0)
-	add.call("facade", _facade(mats.facade), true, 0.0, view + 200.0, false, 90.0, 170.0)
+	if mats.has("glint"): add.call("glint", _flat(mats.glint), true, 0.0, small * 1.6, false, 24.0, 20.0)
 	add.call("card", Flora.cards(mats.flora, false), true, 0.0, small * 1.5, false, 90.0, 40.0)
 	add.call("grass", Flora.cards(mats.flora, false), true, 0.0, small * 0.62, false, 60.0, 40.0)
+	if mats.has("turf"): add.call("turf", Flora.turf(mats.turf, 26 if tier.relief > 1 else 14), true, 0.0, small * 0.36 + 32.0, false, 18.0, 6.0)          # the shader ends it blade by blade
 	add.call("far0", Flora.cards(mats.flora, true), true, near, view, false, 50.0, 60.0)
 	add.call("far1", Flora.cards(mats.flora, true), true, 0.0, view, false, 155.0, 80.0)
 	for s: Array in Flora.SPECIES[def.biome]: add.call("t_" + s[0], Flora.tree(s[0], mats.flora, solid), s[4] > 0.0, 0.0, near, true, 50.0, 60.0)
@@ -268,6 +316,10 @@ func _raise(job: ChunkBuild) -> void:
 			m.mesh = ArrayMesh.new()
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			q.add_child(m)
+		q.clutter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		q.clutter.visibility_range_end = tier.small * 1.1
+		q.clutter.material_override = mats.get("welded")
+		q.add_child(q.clutter)
 		add_child(q)
 	q.ci = job.ci
 	q.visible = true
@@ -282,6 +334,11 @@ func _raise(job: ChunkBuild) -> void:
 			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 			am.surface_set_material(0, e[2])
 	q.road.set_instance_shader_parameter("junction", job.junction)
+	var frame := job.frame()
+	q.clutter.mesh = job.clutter
+	q.clutter.visible = job.clutter != null
+	if def.city and def.night: q.clutter.set_instance_shader_parameter("frame", frame)
+	for k: String in q.mm: if types[k].framed: (q.mm[k] as MultiMeshInstance3D).set_instance_shader_parameter("frame", frame)
 	for k: String in q.mm:
 		if not job.lots.has(k): (q.mm[k] as MultiMeshInstance3D).visible = false
 	for k: String in job.lots:
@@ -304,6 +361,7 @@ func _raise(job: ChunkBuild) -> void:
 			if t.mirror: mi.layers = 1 | 2
 			q.add_child(mi)
 			q.mm[k] = mi
+			if t.framed: mi.set_instance_shader_parameter("frame", frame)
 		mi.visible = true
 		var mm := mi.multimesh
 		var stride := 20 if t.colors or Mats.compat else 16

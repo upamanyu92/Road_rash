@@ -51,6 +51,7 @@ func _run() -> void:
 	var p := race.player
 	w.start(p.s)
 	var cam := Camera3D.new()
+	cam.cull_mask &= ~Mirror.ONLY
 	cam.fov = num("fov", 58)
 	cam.near = 0.2
 	cam.far = 3000

@@ -2,6 +2,8 @@
 shader_type spatial;
 render_mode cull_disabled;
 //DEFINES
+#include "res://shaders/common.gdshaderinc"
+#include "res://shaders/fog.gdshaderinc"
 uniform sampler2D t_noise : filter_linear_mipmap, repeat_enable;
 uniform vec3 deep = vec3(0.004, 0.034, 0.05);
 uniform vec3 shallow = vec3(0.015, 0.09, 0.1);
@@ -21,4 +23,9 @@ void fragment() {
 	ALBEDO = mix(mix(deep, shallow, a0), vec3(0.5, 0.55, 0.56), crest * 0.5 * (1.0 - far));
 	ROUGHNESS = mix(0.09, 0.3, far) + crest * 0.4;
 	SPECULAR = 0.5;
+	// the sea lies far below the mist on the road: count no more of it than there is above the mist's floor, and thin that out short of
+	// the horizon, or the sea would vanish
+	vec3 d = v_wp - CAMERA_POSITION_WORLD; d.y = max(d.y, min(fog_col.a - CAMERA_POSITION_WORLD.y, 0.0));
+	vec4 f = fog_at(d, CAMERA_POSITION_WORLD); f.a *= mix(0.5, 1.0, smoothstep(700.0, 2800.0, length(d)));
+	FOG = f;
 }

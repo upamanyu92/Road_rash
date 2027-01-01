@@ -33,6 +33,7 @@ var headlight: SpotLight3D
 var chain: ChainRig
 var mirror: Mirror
 var beams: Beams
+var glare: Glare
 var post: Post
 var ready_ := false                # a level is up and running
 
@@ -55,6 +56,7 @@ var _B := TrackSample.new()
 var _ft := 1.0 / 60.0
 var _dyn_t := 0.0
 var _dyn_hold := 0
+var _slow := 0.0                   # seconds of racing that ran late even at the lowest resolution
 var _scale := 1.0
 var _ui_scale := 1.0
 var _focus := true
@@ -70,6 +72,9 @@ func _ready() -> void:
 	RenderingServer.set_default_clear_color(Color.BLACK)
 	save = SaveGame.load_from()
 	if not SaveGame.exists(): Migrate.run(save)
+	if test_build():
+		save = SaveGame.all_open(save)
+		_note("test build: %d levels, %d bikes, %d weapons open" % [mini(save.cleared + 1, Cfg.TRACKS.size()), save.bikes.count(true), save.weapons.size()])
 	_args()
 	perks = Cfg.perks_for(save.cleared)
 	sel_track = clampi(save.track, 0, mini(save.cleared, Cfg.TRACKS.size() - 1))
@@ -89,6 +94,7 @@ func _ready() -> void:
 	add_child(sound)
 	sound.set_muted(save.muted)
 	cam = Camera3D.new()
+	cam.cull_mask &= ~Mirror.ONLY
 	cam.near = 0.25
 	cam.far = 3200.0
 	add_child(cam)
@@ -172,6 +178,10 @@ func version_name() -> String:
 	return FileAccess.get_file_as_string(VERSION_FILE).strip_edges().get_slice(" ", 0) if FileAccess.file_exists(VERSION_FILE) else ProjectSettings.get_setting("application/config/version")
 
 
+# Built from a pull request (2.0.14-test15), not a release.
+func test_build() -> bool: return "-test" in version_name()
+
+
 # ----------------------------------------------------- screen and tiers
 # One canvas unit is one dp, whatever the phone's pixel density; the insets keep the HUD off notches and rounded corners.
 func _resized() -> void:
@@ -203,10 +213,12 @@ func _resized() -> void:
 
 
 func _apply_quality() -> void:
-	tier_name = Quality.resolve(save.quality)
+	tier_name = Quality.resolve(save.quality, save.cap if save.cap_for == version_code() else "")
 	tier = Quality.tier(tier_name)
+	Mats.base = ["FOG_FLAT"] if not tier.normals else []
 	var vp := get_viewport()
 	vp.msaa_3d = {0: Viewport.MSAA_DISABLED, 2: Viewport.MSAA_2X, 4: Viewport.MSAA_4X}[tier.msaa]
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if tier.fxaa else Viewport.SCREEN_SPACE_AA_DISABLED
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	vp.positional_shadow_atlas_size = 0
 	RenderingServer.directional_shadow_atlas_set_size(maxi(256, tier.shadow), true)
@@ -236,6 +248,7 @@ func _adapt(dt: float) -> void:
 	if _dyn_t < 1.2 or not ready_ or race.paused or race.phase != Race.Ph.RACE: return
 	_dyn_t = 0.0
 	var goal: float = 1.0 / tier.fps
+	_slow = _slow + 1.2 if _scale <= tier.min_scale + 0.01 and _ft > goal * 1.2 and bench_run == null else maxf(0.0, _slow - 0.6)
 	if _ft > goal * 1.13 and _scale > tier.min_scale:
 		_set_scale(maxf(tier.min_scale, _scale - (0.15 if _ft > goal * 1.6 else 0.07)))
 		_dyn_hold = 8
@@ -244,6 +257,24 @@ func _adapt(dt: float) -> void:
 		if _dyn_hold <= 0:
 			_set_scale(minf(tier.scale, _scale + 0.05))
 			_dyn_hold = 4
+
+
+# Called on the way out of a race. If that race ran late for long although the resolution was as low as it goes, AUTO takes the next
+# tier down and stays there until the game is updated or the setting is changed by hand. A tier chosen by hand is left alone, with a
+# word of advice. True if the level has to be built again.
+func _ease() -> bool:
+	if _slow < 20.0 or net != null or tier_name == "low": return false
+	_slow = 0.0
+	var down: String = Quality.ORDER[Quality.ORDER.find(tier_name) - 1]
+	if save.quality != "auto":
+		menus.notice("%s runs late on this phone. %s or AUTO will be smoother." % [tier_name.to_upper(), down.to_upper()])
+		return false
+	save.cap = down
+	save.cap_for = version_code()
+	save.store()
+	_apply_quality()
+	menus.notice("Graphics lowered to %s for a steady frame rate." % down.to_upper())
+	return true
 
 
 # -------------------------------------------------------------- loading
@@ -309,15 +340,15 @@ func load_level(i: int, then: Callable) -> void:
 	if def.rain:
 		rain = Rain.new()
 		stage.add_child(rain)
-		rain.setup(tier, def.night)
+		rain.setup(tier, def, sky.gain)
 	headlight = null
 	if def.night:
 		headlight = SpotLight3D.new()
 		headlight.light_color = Color("#fff0d8")
-		headlight.light_energy = 60.0 * sky.gain
+		headlight.light_energy = 14.0 * sky.gain
 		headlight.spot_range = 110.0
 		headlight.spot_angle = 27.0
-		headlight.spot_attenuation = 1.25
+		headlight.spot_attenuation = 0.72                # a lens throws it far: hay by the roadside must not burn out
 		headlight.spot_angle_attenuation = 0.7
 		headlight.light_specular = 0.7
 		stage.add_child(headlight)
@@ -355,9 +386,18 @@ func _stage_extras(def: Dictionary) -> void:
 		beams = Beams.new()
 		stage.add_child(beams)
 		beams.setup(def, tier, lab, sky.gain)
+	glare = null
+	if def.night or def.rain:
+		glare = Glare.new()
+		stage.add_child(glare)
+		glare.setup(def, tier, sky.gain, world.mats)
+	if Mist.wanted(sky.look, tier):
+		var mist := Mist.new()
+		stage.add_child(mist)
+		mist.setup(sky.look, tier, lab)
 	post = Post.new()
 	stage.add_child(post)
-	post.setup(tier, save.grade)
+	post.setup(tier, save.grade, sky)
 
 
 # Bring the scenery round `s` up completely before showing it.
@@ -496,6 +536,7 @@ func press_start() -> void:
 func set_quality(q: String) -> void:
 	if _loading or race.phase != Race.Ph.MENU: return
 	save.quality = q
+	save.cap = ""
 	save.store()
 	_apply_quality()
 	load_level(sel_track, to_menu)
@@ -604,6 +645,8 @@ func start_race() -> void:
 	sound.set_music(0.2)
 	pad.release_all()
 	_snap = true
+	_slow = 0.0
+	if _autoplay.has("survey"): _survey(int(_autoplay.survey))
 
 
 func retry() -> void:
@@ -622,12 +665,17 @@ func next_level() -> void:
 	sel_track += 1
 	save.track = sel_track
 	save.store()
+	_ease()
 	load_level(sel_track, start_race)
 
 
 func leave_results() -> void:
 	if net != null:
 		mp_close()
+		return
+	if _ease():
+		menus.close()
+		load_level(sel_track, to_menu)
 		return
 	var far := absf(world._s - Track.START_S) > 400.0
 	if far:
@@ -793,13 +841,17 @@ func _process(dt: float) -> void:
 	cast.update(sdt, cam.position, menu)
 	_camera(rdt)
 	_emit(sdt)
-	sky.weather(p.s)
+	race.track.sample(p.s, _A)
+	sky.weather(p.s, _A.y, sdt)
+	sky.eye(cam.position.y)
 	sky.update(sdt)
 	var wetness := sky.rain(p.s)
-	if rain != null: rain.update(sdt, cam.position, wetness)
+	if rain != null: rain.update(sdt, cam.position, wetness, world, p.s, headlight)
 	if race.def.wet:
 		world.mats.road.set_shader_parameter("wet", minf(1.0, 0.55 + 0.5 * maxf(wetness, 0.4)))
 		world.mats.road.set_shader_parameter("raining", wetness)
+		if world.mats.has("glint"): world.mats.glint.set_shader_parameter("wet", minf(1.0, 0.55 + 0.5 * wetness))
+		for m: String in ["solid", "rider", "prop", "welded"]: if world.mats.has(m): world.mats[m].set_shader_parameter("u_wet", minf(1.0, 0.45 + 0.6 * wetness))
 	world.update(p.s, cam.position)
 	puffs.update(sdt)
 	_extras(rdt, sdt)
@@ -821,10 +873,11 @@ func _extras(_rdt: float, sdt: float) -> void:
 	chain.pick(cast)
 	chain.update(sdt, cast)
 	if mirror != null: mirror.update(cam, race.track, p.s, _scale, sky)
+	if glare != null: glare.update(cam.position, cast)
 	if beams != null: beams.update(cam.position, -cam.global_basis.z, world, cast, cast.first_person)
 	var riding := race.phase in [Race.Ph.RACE, Race.Ph.COUNTDOWN] and p.state == Biker.St.RIDE and not save.reduced
 	var sf := clampf(p.v / 80.0, 0.0, 1.0)
-	post.update(cam, race.track, p, cast.me, clampf(sf * sf * 0.55 + (0.3 if p.nitro_on else 0.0), 0.0, 0.9) * 0.11 if riding else 0.0, hurt)
+	post.update(cam, race.track, p, cast.me, clampf(sf * sf * 0.55 + (0.3 if p.nitro_on else 0.0), 0.0, 0.9) * 0.066 if riding else 0.0, hurt, 0.0 if save.reduced else sky.rain(p.s))
 
 
 func _actions() -> void:
@@ -1071,6 +1124,24 @@ func _fast_forward(sec: float) -> void:
 	world.loading = true
 	await _stand_up(race.player.s)
 	ready_ = true
+
+
+# What a frame costs at `n` places along the level. Draw calls and triangles are the same on every machine.
+func _survey(n: int) -> void:
+	var vp := get_viewport().get_viewport_rid()
+	var d: Array = []
+	var p: Array = []
+	for i in n:
+		await _fast_forward(5.0)
+		if race.phase != Race.Ph.RACE: break
+		for k in 2: await RenderingServer.frame_post_draw
+		var mv: RID = mirror.get_viewport_rid() if mirror_draws() > 0 else RID()
+		var sum := func(what: int) -> int: return RenderingServer.viewport_get_render_info(vp, 0, what) + RenderingServer.viewport_get_render_info(vp, 1, what) + (RenderingServer.viewport_get_render_info(mv, 0, what) if mv.is_valid() else 0)
+		d.append(sum.call(2))
+		p.append(sum.call(1))
+	var mean := func(a: Array) -> int: return a.reduce(func(x: int, y: int) -> int: return x + y, 0) / maxi(1, a.size())
+	print("SURVEY %s level %d: %d places, draws %d..%d (mean %d), triangles %dk..%dk (mean %dk), video %d MB" % [tier_name, race.track.def.level, d.size(), d.min(), d.max(), mean.call(d), p.min() / 1000, p.max() / 1000, mean.call(p) / 1000, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576])
+	leave()
 
 
 func _test_hooks(dt: float) -> void:

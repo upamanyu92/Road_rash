@@ -51,6 +51,7 @@ common/physics_ticks_per_second=20
 
 renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="mobile"
+rendering_device/staging_buffer/max_size_mb=32
 textures/vram_compression/import_etc2_astc=true
 lights_and_shadows/directional_shadow/size=1024
 lights_and_shadows/directional_shadow/size.mobile=1024
@@ -66,3 +67,30 @@ anti_aliasing/quality/msaa_3d=0
 [editor_plugins]
 
 enabled=PackedStringArray("res://addons/riotlink/plugin.cfg")
+
+[shader_globals]
+
+fog_dist={
+"type": "vec4",
+"value": Vector4(1000, 0.001, 0, 0.05)
+}
+fog_col={
+"type": "vec4",
+"value": Vector4(0.5, 0.5, 0.5, 0)
+}
+fog_sun={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 8)
+}
+fog_dir={
+"type": "vec4",
+"value": Vector4(0, 1, 0, 0)
+}
+fog_eye={
+"type": "float",
+"value": 0.0
+}
+fog_low={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0.1)
+}

@@ -13,16 +13,18 @@ var _tint := Color(1.0, 0.66, 0.36)
 func setup(def: Dictionary, tier: Dictionary, lab: TexLab, gain: float) -> void:
 	max_lamps = tier.beams
 	max_heads = tier.beams
-	var mat := Mats.make("beam", ["SOFT"] if tier.soft else [], {"t_noise": lab.tex.noise, "drift": 1.6 if def.rain else 0.6})
-	mat.render_priority = 4
-	strength = (0.17 if def.rain else 0.1) * gain
-	for q: Array in [[lamps, _cone(0.16, 3.1, 8.0), max_lamps], [heads, _cone(0.09, 2.3, 15.0), max_heads]]:
+	strength = (0.3 if def.rain else 0.18) * gain
+	for q: Array in [[lamps, Vector3(0.14, 4.2, 8.2), max_lamps], [heads, Vector3(0.07, 2.6, 17.0), max_heads]]:
 		var m: MultiMesh = q[0]
-		(q[1] as ArrayMesh).surface_set_material(0, mat)
+		var c: Vector3 = q[1]
+		var mat := Mats.make("beam", ["SOFT"] if tier.soft else [], {"t_noise": lab.tex.noise, "drift": 1.6 if def.rain else 0.6, "cone": c})
+		mat.render_priority = 4
+		var mesh := _cone(c)
+		mesh.surface_set_material(0, mat)
 		m.transform_format = MultiMesh.TRANSFORM_3D
 		Mats.whiten(m)
 		m.use_custom_data = true
-		m.mesh = q[1]
+		m.mesh = mesh
 		m.custom_aabb = Cast.FAR
 		m.instance_count = q[2]
 		Mats.fill_white(m)
@@ -33,31 +35,21 @@ func setup(def: Dictionary, tier: Dictionary, lab: TexLab, gain: float) -> void:
 		add_child(mi)
 
 
-# Open cone from the origin along +Y, v = 0 at the lamp and 1 at the far end.
-static func _cone(r0: float, r1: float, h: float) -> ArrayMesh:
+# A closed cone from the origin along +Y, a little wider than the light in it: only its far side is drawn, to get each pixel once.
+static func _cone(c: Vector3) -> ArrayMesh:
 	var v := PackedVector3Array()
-	var n := PackedVector3Array()
-	var u := PackedVector2Array()
 	var ix := PackedInt32Array()
-	var seg := 22
-	var rows := 5
-	for j in rows + 1:
-		var t := float(j) / rows
-		var r := lerpf(r0, r1, t)
-		for i in seg + 1:
-			var a := float(i) / seg * TAU
-			v.append(Vector3(cos(a) * r, t * h, sin(a) * r))
-			n.append(Vector3(cos(a), -(r1 - r0) / h, sin(a)).normalized())
-			u.append(Vector2(float(i) / seg, t))
-	for j in rows:
-		for i in seg:
-			var a := j * (seg + 1) + i
-			ix.append_array(PackedInt32Array([a, a + seg + 1, a + 1, a + 1, a + seg + 1, a + seg + 2]))
+	var seg := 14
+	var wide := 1.0 / cos(PI / seg)
+	for q: Array in [[c.x * wide + 0.02, -0.02], [c.y * wide + 0.02, c.z + 0.02]]:
+		for i in seg: v.append(Vector3(cos(float(i) / seg * TAU) * q[0], q[1], sin(float(i) / seg * TAU) * q[0]))
+	for i in seg:
+		var j := (i + 1) % seg
+		ix.append_array(PackedInt32Array([i, j, i + seg, j, j + seg, i + seg]))
+		if i > 0 and i < seg - 1: ix.append_array(PackedInt32Array([0, i + 1, i, seg, seg + i, seg + i + 1]))
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = v
-	arr[Mesh.ARRAY_NORMAL] = n
-	arr[Mesh.ARRAY_TEX_UV] = u
 	arr[Mesh.ARRAY_INDEX] = ix
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)

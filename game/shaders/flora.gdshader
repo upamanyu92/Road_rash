@@ -3,6 +3,8 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert, specular_disabled;
 //DEFINES
+#include "res://shaders/common.gdshaderinc"
+#include "res://shaders/fog.gdshaderinc"
 uniform sampler2D t_atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec3 back_light = vec3(0.0);
 varying vec3 v_tint;
@@ -15,11 +17,12 @@ void vertex() {
 	VERTEX.x += sin(a) * k;
 	VERTEX.z += cos(a * 0.8) * k * 0.7;
 	NORMAL = normalize(NORMAL);
+	FOG_VERTEX((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
 }
 
 void fragment() {
 	vec4 t = texture(t_atlas, UV);
-	ALBEDO = t.rgb * v_tint;
+	ALBEDO = min(t.rgb * v_tint * 1.3, vec3(1.0));
 	ALPHA = t.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.4;
 	ROUGHNESS = 1.0;
@@ -27,4 +30,5 @@ void fragment() {
 #ifdef TRANSLUCENT
 	BACKLIGHT = back_light * t.rgb;
 #endif
+	FOG_FRAGMENT;
 }

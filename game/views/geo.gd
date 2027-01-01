@@ -1,10 +1,10 @@
 # Mesh builder: parts go in as shapes with a paint and material, one merged ArrayMesh comes out.
 # Vertex data: COLOR = square root of the linear base colour (dark plastics keep their precision in 8 bits), alpha = how much
-# of the instance's tint it takes. CUSTOM0 = roughness, metal, emission / 8, surface mode / 16. UV = tread, weave, seams.
+# of the instance's tint it takes. CUSTOM0 = roughness, metal, emission / 8, surface mode / 32. UV = tread, weave, seams.
 class_name Geo
 extends RefCounted
 
-enum Mode { PLAIN, TYRE, METAL, PAINT, LEATHER, PAD, SKIN, TAIL, HEAD, RED, AMBER, GREEN, FLASH, LAMP, DASH, GLASS }
+enum Mode { PLAIN, TYRE, METAL, PAINT, LEATHER, PAD, SKIN, TAIL, HEAD, RED, AMBER, GREEN, FLASH, LAMP, GLOW, GLASS, CONCRETE, WOOD, STEEL, ROCK, BRICK, RENDER, SHEET, CARBON, RIBS, SHELL, SPIN, ANY }
 
 var v := PackedVector3Array()
 var n := PackedVector3Array()
@@ -21,7 +21,7 @@ var _m := PackedByteArray([128, 0, 0, 0])
 func paint(r: float, g := -1.0, b := -1.0, rough := 0.6, metal := 0.0, mode := Mode.PLAIN, tint := 0.0, emit := 0.0) -> Geo:
 	if g < 0.0: g = r; b = r
 	_c = Color(sqrt(minf(r, 1.0)), sqrt(minf(g, 1.0)), sqrt(minf(b, 1.0)), tint)
-	_m = PackedByteArray([int(clampf(rough, 0.0, 1.0) * 255.0), int(clampf(metal, 0.0, 1.0) * 255.0), int(clampf(emit / 8.0, 0.0, 1.0) * 255.0), int(mode) * 16])
+	_m = PackedByteArray([int(clampf(rough, 0.0, 1.0) * 255.0), int(clampf(metal, 0.0, 1.0) * 255.0), int(clampf(emit / 8.0, 0.0, 1.0) * 255.0), int(mode) * 8])
 	return self
 
 
@@ -281,6 +281,79 @@ func loft(ribs: Array, side: Vector3, colours: Array, seg := 18) -> Geo:
 		var b := nor.slice(r * cols, (r + 2) * cols)
 		var out := (a[1] - a[0]).cross(a[cols] - a[0]).dot(b[0]) < 0.0
 		sheet(a, b, cols, out, uvs.slice(r * cols, (r + 2) * cols))
+	return self
+
+
+# Free-form skin. `at(u, v)` gives the point for u round the shape and v along it, both 0..1; `ink(u, v)` sets the paint of each cell.
+# Seen from outside, u runs anticlockwise when v points towards you; `flip` for shapes wound the other way.
+func skin(cols: int, rows: int, at: Callable, ink := Callable(), flip := false) -> Geo:
+	var pts := PackedVector3Array()
+	var w := cols + 1
+	for r in rows + 1: for i in w: pts.append(at.call(float(i) / cols, float(r) / rows))
+	var nor := PackedVector3Array()
+	for r in rows + 1:
+		for i in w:
+			var du := pts[r * w + (i + 1 if i < cols else 1)] - pts[r * w + (i - 1 if i > 0 else cols - 1)]
+			var dv := pts[mini(r + 1, rows) * w + i] - pts[maxi(r - 1, 0) * w + i]
+			var q := du.cross(dv)
+			if q.length_squared() < 1e-14: q = (pts[mini(r + 1, rows) * w + i] - pts[maxi(r - 1, 0) * w + i]) * (-1.0 if r == 0 else 1.0) if r in [0, rows] else Vector3.UP
+			nor.append(q.normalized() * (-1.0 if flip else 1.0))
+	for r in rows:
+		for i in cols:
+			if ink.is_valid(): ink.call((i + 0.5) / cols, (r + 0.5) / rows)
+			var a := r * w + i
+			var ua := Vector2(float(i) / cols, float(r) / rows)
+			var ue := Vector2((i + 1.0) / cols, (r + 1.0) / rows)
+			if flip:
+				tri(pts[a], pts[a + w], pts[a + 1], nor[a], nor[a + w], nor[a + 1], ua, Vector2(ua.x, ue.y), Vector2(ue.x, ua.y))
+				tri(pts[a + 1], pts[a + w], pts[a + w + 1], nor[a + 1], nor[a + w], nor[a + w + 1], Vector2(ue.x, ua.y), Vector2(ua.x, ue.y), ue)
+			else:
+				tri(pts[a], pts[a + 1], pts[a + w], nor[a], nor[a + 1], nor[a + w], ua, Vector2(ue.x, ua.y), Vector2(ua.x, ue.y))
+				tri(pts[a + 1], pts[a + w + 1], pts[a + w], nor[a + 1], nor[a + w + 1], nor[a + w], Vector2(ue.x, ua.y), ue, Vector2(ua.x, ue.y))
+	return self
+
+
+# Bodywork. Stations run along z, each [z, [x, y], [x, y] ...] from the top down one side, all with the same number of points; the
+# other side is a mirror image. `inks[i]` paints the strip below point i, `sharp` lists the points that are creases, `sub` adds
+# smooth stations in between.
+func hull(st: Array, inks: Array, sharp := [], sub := 1, sides := [1.0, -1.0]) -> Geo:
+	var n: int = st[0].size() - 1
+	var rows: Array = []
+	for j in st.size():
+		for k in (sub if j < st.size() - 1 else 1):
+			var t := float(k) / sub
+			var row := PackedVector3Array()
+			for i in n:
+				var f := func(q: int) -> Vector3:
+					var e: Array = st[clampi(q, 0, st.size() - 1)]
+					return Vector3(e[i + 1][0], e[i + 1][1], e[0])
+				row.append(f.call(j) if t == 0.0 else (f.call(j) as Vector3).cubic_interpolate(f.call(j + 1), f.call(j - 1), f.call(j + 2), t))
+			rows.append(row)
+	var m0 := rows.size()
+	var face := func(i: int, j: int, at: int) -> Vector3:          # normal of strip i at station j, seen from its point `at`
+		var along: Vector3 = rows[mini(j + 1, m0 - 1)][at] - rows[maxi(j - 1, 0)][at]
+		var down: Vector3 = rows[j][i + 1] - rows[j][i]
+		if down.length_squared() < 1e-10: down = rows[clampi(j + (1 if j == 0 else -1), 0, m0 - 1)][i + 1] - rows[clampi(j + (1 if j == 0 else -1), 0, m0 - 1)][i]
+		return along.cross(down).normalized()
+	var out := 1.0
+	var mid: Vector3 = face.call(n / 2 - 1 if n > 2 else 0, m0 / 2, n / 2)
+	var c := Vector3.ZERO
+	for q: Vector3 in rows[m0 / 2]: c += q / n
+	if mid.dot(Vector3(maxf(rows[m0 / 2][n / 2].x, 0.01), rows[m0 / 2][n / 2].y - c.y, 0)) < 0.0: out = -1.0
+	for sg: float in sides:
+		var fl := Vector3(sg, 1, 1)
+		for i in n - 1:
+			(inks[mini(i, inks.size() - 1)] as Callable).call()
+			for j in m0 - 1:
+				var q: Array = []
+				for e: Array in [[j, i], [j, i + 1], [j + 1, i + 1], [j + 1, i]]:
+					var v0: Vector3 = face.call(i, e[0], e[1])
+					if e[1] == i and i > 0 and i not in sharp: v0 = (v0 + face.call(i - 1, e[0], e[1])).normalized()
+					elif e[1] == i + 1 and i + 1 < n - 1 and (i + 1) not in sharp: v0 = (v0 + face.call(i + 1, e[0], e[1])).normalized()
+					q.append([(rows[e[0]][e[1]] as Vector3) * fl, v0 * out * fl, Vector2(float(e[0]) / (m0 - 1), float(e[1]) / (n - 1))])
+				if ((q[1][0] - q[0][0]) as Vector3).cross(q[2][0] - q[0][0]).dot(q[0][1] + q[1][1] + q[2][1] + q[3][1]) < 0.0: q = [q[0], q[3], q[2], q[1]]
+				if (q[0][0] as Vector3).distance_squared_to(q[1][0]) > 1e-10 and (q[1][0] as Vector3).distance_squared_to(q[2][0]) > 1e-10: tri(q[0][0], q[1][0], q[2][0], q[0][1], q[1][1], q[2][1], q[0][2], q[1][2], q[2][2])
+				if (q[2][0] as Vector3).distance_squared_to(q[3][0]) > 1e-10 and (q[3][0] as Vector3).distance_squared_to(q[0][0]) > 1e-10: tri(q[0][0], q[2][0], q[3][0], q[0][1], q[2][1], q[3][1], q[0][2], q[2][2], q[3][2])
 	return self
 
 

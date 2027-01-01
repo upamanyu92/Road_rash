@@ -66,6 +66,7 @@ var obstacles: Array[Vector3] = []
 var junction := Vector4(-999, 0, 0, 0)
 var lamps: Array[Vector3] = []
 var zone := false
+var glint := false
 var zones: Array[Vector2]
 var s0: float
 var i0: int
@@ -85,6 +86,7 @@ func _init(tr: Track, i: int, q: Dictionary, zs: Array[Vector2]) -> void:
 	tier = q
 	zones = zs
 	r = Rng.new(int(def.seed) * 131 + i * 7919 + 17)
+	glint = q.glint and def.wet and def.night
 
 
 static func count(tr: Track) -> int: return int(ceilf((tr.n - 1) / float(ROWS)))
@@ -125,6 +127,11 @@ func gpt(k: float, x: float) -> Vector3:
 	return q
 
 
+# A point on a city pavement: level from the kerb outwards, whatever the camber of the road.
+func walk(k: float, x: float) -> Vector3:
+	return pt(k, signf(x) * Track.RH) + _row(k, _r) * (x - signf(x) * Track.RH) + Vector3(0, KERB, 0)
+
+
 # +X towards the road for something standing on side `sg` (1 = right, -1 = left).
 func face(k: float, sg: float, yaw := 0.0) -> Basis:
 	var f := _row(k, _f).normalized()
@@ -132,8 +139,10 @@ func face(k: float, sg: float, yaw := 0.0) -> Basis:
 	return b * Basis(Vector3.UP, yaw) if yaw != 0.0 else b
 
 
+# A box of "cube" concrete, "plate" steel, or "bit", something small and plain that is not drawn far away.
 func box(kind: String, b: Basis, o: Vector3, size: Vector3, c: Color) -> void:
-	lot(kind).put(Basis(b.x * size.x, b.y * size.y, b.z * size.z), o, c)
+	c.a = {"cube": Geo.Mode.CONCRETE, "plate": Geo.Mode.STEEL}.get(kind, 0)
+	lot("bit" if kind == "bit" else "bulb" if kind == "bulb" else "cube").put(Basis(b.x * size.x, b.y * size.y, b.z * size.z), o, c)
 
 
 func hit(k: float, x: float, rad: float) -> void:
@@ -144,12 +153,82 @@ func hit(k: float, x: float, rad: float) -> void:
 func picture(o: Vector3, n: Vector3, w: float, h: float, uv: Color, tint := Color(1, 1, 1, 0), up := Vector3.UP) -> void:
 	var x := up.cross(n).normalized()
 	lot("print").put2(Basis(x * w, up * h, n), o, tint, uv)
+	if glint and tint.a > 0.2 and tint.a < 0.9: _twin(o, x * w, up * h, n, tint.a * 2.2, uv)
+
+
+# The same picture upside down below the road, drawn out (shaders/glint.gdshader).
+func _twin(o: Vector3, x: Vector3, y: Vector3, n: Vector3, a: float, uv: Color) -> void:
+	var k := clampf((o - _p[0]).dot(_row(10.0 if rows > 10 else 0.0, _f)) / 3.0, 0.0, rows)
+	var road_y := _row(k, _p).y
+	var tall := absf(y.y) > absf(x.y)
+	lot("glint").put2(Basis(Vector3(x.x, -x.y * (1.0 if tall else 2.4), x.z), Vector3(y.x, -y.y * (2.4 if tall else 1.0), y.z), n), Vector3(o.x, 2.0 * road_y - o.y, o.z), Color(o.y - road_y, 0, 0, a), uv)
 
 
 func in_zone(s: float) -> bool:
 	for z in zones:
 		if s >= z.x and s < z.y: return true
 	return false
+
+
+# Middle of the chunk on the centre line and the heading there (shaders/common.gdshaderinc, road_axes).
+func frame() -> Vector4:
+	var k := minf(10.0, rows)
+	var o := _row(k, _p)
+	var f := _row(k, _f)
+	if rows < ROWS: o += f * (30.0 - k * 3.0)
+	return Vector4(o.x, o.y, o.z, atan2(f.x, f.z))
+
+
+# Small things of which a chunk has one or two of each kind would cost a draw call per kind. They are welded into one mesh per
+# chunk instead, here on the worker thread: kind -> arrays of its mesh, filled by world.gd.
+static var loose := {}
+var clutter: ArrayMesh
+
+
+func _weld() -> void:
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var c := PackedColorArray()
+	var u := PackedVector2Array()
+	var m := PackedByteArray()
+	var t := PackedByteArray()
+	var ix := PackedInt32Array()
+	for k: String in loose:
+		if not lots.has(k): continue
+		var l: Lot = lots[k]
+		lots.erase(k)
+		var a: Array = loose[k]
+		var cnt: int = a[Mesh.ARRAY_VERTEX].size()
+		for i in l.n:
+			var q := i * 16
+			var b := l.b
+			var xf := Transform3D(Basis(Vector3(b[q], b[q + 4], b[q + 8]), Vector3(b[q + 1], b[q + 5], b[q + 9]), Vector3(b[q + 2], b[q + 6], b[q + 10])), Vector3(b[q + 3], b[q + 7], b[q + 11]))
+			var at := v.size()
+			v.append_array(xf * (a[Mesh.ARRAY_VERTEX] as PackedVector3Array))
+			n.append_array(Transform3D(xf.basis.orthonormalized(), Vector3.ZERO) * (a[Mesh.ARRAY_NORMAL] as PackedVector3Array))
+			c.append_array(a[Mesh.ARRAY_COLOR])
+			u.append_array(a[Mesh.ARRAY_TEX_UV])
+			m.append_array(a[Mesh.ARRAY_CUSTOM0])
+			var tint := PackedInt32Array()
+			tint.resize(cnt)
+			tint.fill(Color(b[q + 12] * 0.5, b[q + 13] * 0.5, b[q + 14] * 0.5, 0).to_abgr32())
+			t.append_array(tint.to_byte_array())
+			var part: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+			var s := ix.size()
+			ix.append_array(part)
+			for e in range(s, ix.size()): ix[e] += at
+	if v.is_empty(): return
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_NORMAL] = n
+	arr[Mesh.ARRAY_COLOR] = c
+	arr[Mesh.ARRAY_TEX_UV] = u
+	arr[Mesh.ARRAY_CUSTOM0] = m
+	arr[Mesh.ARRAY_CUSTOM1] = t
+	arr[Mesh.ARRAY_INDEX] = ix
+	clutter = ArrayMesh.new()
+	clutter.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT | Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 
 
 func run() -> ChunkBuild:
@@ -167,8 +246,12 @@ func run() -> ChunkBuild:
 	if rows == ROWS and junction_at(track, ci, zones): junction = Vector4(fmod(s0, 120.0) + 30.0, 6.0 if def.city else 3.6, 0, 0)
 	_surface()
 	if def.city: _city()
-	else: _country()
+	else:
+		_country()
+		_landmarks()
+	_studs()
 	_race_day()
+	_weld()
 	return self
 
 
@@ -265,12 +348,26 @@ func _cross_street() -> void:
 
 
 # ------------------------------------------------------------------ city
+# Window openings by kind of building, as shaders/facade.gdshader draws them: left, sill, right, head as shares of a bay, and how
+# many windows a bay has.
+const WINDOWS := [[0.24, 0.24, 0.76, 0.8, 1], [0.17, 0.24, 0.83, 0.8, 2], [0.1, 0.2, 0.9, 0.86, 1], [0.27, 0.12, 0.73, 0.86, 1], [0.22, 0.22, 0.78, 0.86, 1], [0.13, 0.28, 0.87, 0.78, 1]]
+enum Wall { BRICK, ASHLAR, STUCCO, CLADDING, TOWER = 7 }
+const WALLS := [
+	[Color(0.2, 0.072, 0.045), Color(0.25, 0.12, 0.075), Color(0.13, 0.062, 0.05), Color(0.3, 0.14, 0.08), Color(0.15, 0.13, 0.125), Color(0.26, 0.1, 0.05), Color(0.19, 0.1, 0.085)],
+	[Color(0.27, 0.23, 0.18), Color(0.2, 0.19, 0.18), Color(0.3, 0.26, 0.21), Color(0.16, 0.13, 0.11)],
+	[Color(0.33, 0.25, 0.14), Color(0.14, 0.2, 0.2), Color(0.32, 0.18, 0.13), Color(0.36, 0.32, 0.25), Color(0.13, 0.16, 0.22), Color(0.3, 0.12, 0.09), Color(0.22, 0.24, 0.16)],
+	[Color(0.14, 0.15, 0.16), Color(0.1, 0.13, 0.15), Color(0.17, 0.12, 0.09)],
+]
+const KERB := 0.16
+const BULBS := [Color(1.0, 0.5, 0.16), Color(1.0, 0.12, 0.06), Color(0.1, 0.7, 1.0), Color(0.2, 1.0, 0.3), Color(1.0, 0.1, 0.6)]
+
+
 func _city() -> void:
 	var open := junction.y > 0.0
 	var night: bool = def.night
 	# lamps: right side at 15 m, left side at 45 m, the places the road shader lights (shaders/common.gdshaderinc)
 	for q: Array in [[5.0, 1.0], [15.0, -1.0]]:
-		var o := pt(q[0], q[1] * 6.35) + Vector3(0, 0.16, 0)
+		var o := walk(q[0], q[1] * 6.35)
 		if rows < ROWS: continue
 		lot("lamp").put(face(q[0], q[1]), o, Color(1, 1, 1, 0))
 		var head := pt(q[0], q[1] * 3.7) + Vector3(0, 8.15, 0)
@@ -281,6 +378,8 @@ func _city() -> void:
 		if open: _block(sg, 30.0 + junction.y + 0.6, LEN, open)
 		_pavement(sg, open)
 		if open: _corner(sg)
+	_cables(open)
+	_ironwork(open)
 
 
 # Buildings along one side between two points, filling the length exactly so neighbours always meet.
@@ -299,57 +398,34 @@ func _block(sg: float, from: float, to: float, open: bool) -> void:
 		var w := cuts[i] / sum * left
 		var k := (s + w * 0.5) / 3.0
 		var tall := r.f() < 0.2
-		var glass := r.f() < (0.55 if tall else 0.12)
+		var q := r.f()
+		var kind: int = Wall.TOWER if r.f() < (0.55 if tall else 0.1) else Wall.BRICK if q < 0.46 else Wall.ASHLAR if q < 0.64 else Wall.STUCCO if q < 0.92 else Wall.CLADDING
+		var glass := kind == Wall.TOWER
 		var sh := 3.5 + r.f() * 0.6
 		var floors := 9 + r.i(9) if tall else 3 + r.i(5)
 		var h := sh * floors + 1.0
 		var depth := 15.0 + r.f() * 4.0
 		var b := face(k, sg)
-		var y := _row(k, _p).y - 0.4
 		var front := Track.RH + 7.4 + (r.f() * 0.5)
 		var c := _row(k, _p) + _row(k, _r) * sg * (front + depth * 0.5)
-		c.y = y
-		var bricks := [Color(0.2, 0.072, 0.045), Color(0.25, 0.12, 0.075), Color(0.13, 0.062, 0.05), Color(0.24, 0.19, 0.14), Color(0.3, 0.26, 0.21), Color(0.15, 0.13, 0.125), Color(0.26, 0.1, 0.05)]
-		var wall: Color = bricks[r.i(bricks.size())] if not glass else Color(0.05, 0.06, 0.075)
-		wall = Color(wall.r * (0.8 + r.f() * 0.4), wall.g * (0.8 + r.f() * 0.4), wall.b * (0.8 + r.f() * 0.4), 1.0 if glass else 0.0)
-		var lit := (0.24 + r.f() * 0.3) if night else 0.05
-		lot("facade").put2(Basis(b.x * depth, b.y * h, b.z * (w + 0.02)), c, wall, Color(r.f(), lit, sh, 1.7 + r.f() * 0.5 if glass else 2.3 + r.f() * 0.9))
-		var stone := Color(0.2, 0.19, 0.17, 0) if not glass else Color(0.06, 0.065, 0.07, 0)
+		c.y = walk(k, sg * 12.0).y - 0.56
+		var wall: Color = WALLS[kind][r.i(WALLS[kind].size())] if not glass else Color(0.05, 0.06, 0.075)
+		wall = Color(wall.r * (0.8 + r.f() * 0.4), wall.g * (0.8 + r.f() * 0.4), wall.b * (0.8 + r.f() * 0.4), kind / 8.0)
+		var lit := (0.26 + r.f() * 0.3) if night else 0.05
+		var seed_ := r.f()
+		var bw := 1.7 + r.f() * 0.5 if glass else 2.5 + r.f() * 0.9
+		lot("facade").put2(Basis(b.x * depth, b.y * h, b.z * (w + 0.02)), c, wall, Color(seed_, lit, sh, bw))
+		var stone := Color(0.24, 0.225, 0.2, 0) if kind in [Wall.BRICK, Wall.CLADDING] else Color(wall.r * 1.15 + 0.03, wall.g * 1.15 + 0.03, wall.b * 1.15 + 0.03, 0) if not glass else Color(0.07, 0.075, 0.082, 0)
 		var fx := c + b.x * (depth * 0.5)
-		if not glass:
-			box("cube", b, fx + Vector3(0, h - 0.1, 0) - b.x * 0.05, Vector3(0.7, 0.55, w + 0.1), stone)
-			box("cube", b, fx + Vector3(0, h - 0.75, 0) - b.x * 0.12, Vector3(0.45, 0.22, w + 0.04), stone)
-		box("cube", b, fx + Vector3(0, sh + 0.25 + 0.4, 0) - b.x * 0.05, Vector3(0.42, 0.3, w + 0.02), stone)
+		if not glass: _dress(b, fx, w, sh, floors, h, seed_, bw, stone, tall)
+		else:
+			for z: float in [-0.5, 0.5]: box("plate", b, fx + b.z * z * (w - 0.3) + Vector3(0, h * 0.5, 0), Vector3(0.5, h, 0.3), stone)
+		box("cube", b, fx + Vector3(0, 4.56, 0) - b.x * 0.05, Vector3(0.5, 0.2, w + 0.02), stone)
 		# roof clutter
 		if not tall and r.f() < 0.35: lot("tank").put(b, c + Vector3(0, h, 0) + b.z * (r.f() - 0.5) * w * 0.5 + b.x * 2.0, Color(1, 1, 1, 0))
-		for q in r.i(3): box("cube", b, c + Vector3(0, h + 0.6, 0) + b.z * (r.f() - 0.5) * w * 0.7 + b.x * (r.f() * 5.0), Vector3(1.4 + r.f(), 1.3, 1.6 + r.f()), Color(0.14, 0.145, 0.15, 0))
-		# ground floor
-		var mods := int(w / 5.0)
-		var cell := r.i(6)
-		for q in mods:
-			var z := (q + 0.5) / mods - 0.5
-			var o := fx + b.x * 0.06 + b.z * z * w + Vector3(0, 0.4 + 0.16 + sh * 0.5 - 0.1, 0)
-			var bright := r.f() < 0.72
-			picture(o, b.x, minf(4.6, w / mods - 0.4), sh, Paint.uv_shop((cell + q) % 6), Color(1, 1, 1, (0.42 if night else 0.05) if bright else 0.02))
-			if r.f() < 0.45:
-				var ac: Color = [Color(0.35, 0.03, 0.03), Color(0.03, 0.14, 0.07), Color(0.03, 0.06, 0.2), Color(0.25, 0.12, 0.02)][r.i(4)]
-				lot("awning").put(b, fx + b.x * 0.05 + b.z * z * w + Vector3(0, 3.0, 0), Color(ac.r, ac.g, ac.b, 0))
-		if not glass and floors > 3 and r.f() < 0.4:
-			var z := (r.f() - 0.5) * (w - 6.0)
-			for q in mini(floors - 2, 5): lot("escape").put(b, fx + b.z * z + Vector3(0, 0.4 + sh * (q + 1.0) + 0.6, 0), Color(1, 1, 1, 0))
-		# neon: blade signs hung out over the pavement, square to the traffic
-		if r.f() < (0.6 if night else 0.35):
-			var cellN := r.i(12)
-			var nw := 2.3 + r.f() * 1.1
-			var nh := nw * 0.56
-			var ny := 5.4 + r.f() * minf(7.0, h - 9.0)
-			var f := b.z * sg
-			var o := fx + b.x * (nw * 0.5 + 0.35) + b.z * (r.f() - 0.5) * (w - 2.0) + Vector3(0, ny, 0)
-			for e: float in [-1.0, 1.0]: picture(o + f * 0.09 * e, f * e, nw, nh, Paint.uv_neon(cellN), Color(1, 1, 1, 0.62 if night else 0.3))
-			box("cube", b, o, Vector3(nw + 0.08, nh + 0.08, 0.15), Color(0.02, 0.02, 0.025, 0))
-			for e: float in [-0.3, 0.3]: box("cube", b, o - b.x * (nw * 0.5 + 0.2) + Vector3(0, e * nh, 0), Vector3(0.5, 0.05, 0.05), Color(0.05, 0.05, 0.055, 0))
-			var nc := Color(Paint.NEON_COLS[cellN % 6]).srgb_to_linear()
-			if night: lot("halo").put(Basis.from_scale(Vector3.ONE * nw * 1.9), o, Color(nc.r, nc.g, nc.b, 0.4))
+		for m in r.i(3): box("plate", b, c + Vector3(0, h + 0.6, 0) + b.z * (r.f() - 0.5) * w * 0.7 + b.x * (r.f() * 5.0), Vector3(1.4 + r.f(), 1.3, 1.6 + r.f()), Color(0.2, 0.205, 0.21, 0))
+		_ground_floor(k, sg, b, fx, w, stone, night)
+		_signs(b, fx, sg, w, h, floors, night)
 		s += w
 	# the towers behind
 	var z2 := from
@@ -365,44 +441,220 @@ func _block(sg: float, from: float, to: float, open: bool) -> void:
 			c.y = _row(k, _p).y - 0.6
 			var glass := r.f() < 0.6
 			var g := 0.7 + r.f() * 0.6
-			var wall := Color(0.05 * g, 0.06 * g, 0.075 * g, 1.0) if glass else Color(0.16 * g, 0.13 * g, 0.11 * g, 0.0)
+			var wall := Color(0.05 * g, 0.06 * g, 0.075 * g, Wall.TOWER / 8.0) if glass else Color(0.16 * g, 0.13 * g, 0.11 * g, float(Wall.STUCCO) / 8.0)
 			lot("facade").put2(Basis(b.x * 20.0, b.y * h, b.z * (w - 1.0)), c, wall, Color(r.f(), 0.3 if night else 0.05, 3.6, 1.9 if glass else 2.6))
+			if h > 60.0:            # a smaller storey on top, a mast, a red light for the aircraft
+				lot("facade").put2(Basis(b.x * 12.0, b.y * 9.0, b.z * (w * 0.6)), c + Vector3(0, h - 0.2, 0), wall, Color(r.f(), 0.5 if night else 0.05, 3.6, 2.2))
+				if night: lot("halo").put(Basis.from_scale(Vector3.ONE * 5.0), c + Vector3(0, h + 15.0, 0), Color(1.0, 0.06, 0.03, 0.8))
+				box("plate", b, c + Vector3(0, h + 12.0, 0), Vector3(0.25, 7.0, 0.25), Color(0.1, 0.1, 0.1, 0))
 		z2 += w
 
 
+# Cornice, window surrounds, balconies, air conditioners, pipes and fire escapes on the street side. `o` = foot of the wall.
+func _dress(b: Basis, o: Vector3, w: float, sh: float, floors: int, h: float, seed_: float, bw: float, stone: Color, tall: bool) -> void:
+	var relief: int = tier.relief
+	var n := maxi(3, int(w / 1.2))
+	if relief > 0:
+		for q in n: lot("cornice").put(Basis(b.x, b.y, b.z * (w / n / 1.2)), o + Vector3(0, h - 0.5, 0) + b.z * ((q + 0.5) / n - 0.5) * w, stone)
+	box("cube", b, o + Vector3(0, h - 0.12, 0) - b.x * 0.05, Vector3(0.7, 0.5, w + 0.1), stone)          # all there is of it from afar
+	if relief == 0: return
+	var kind := mini(5, int(seed_ * 6.0))
+	var win: Array = WINDOWS[kind]
+	var bays: int = maxi(1, int(floorf((w + 0.02) / bw + 0.5))) * win[4]
+	var cell := (w + 0.02) / bays
+	var ow: float = (win[2] - win[0]) * cell
+	var oh: float = (win[3] - win[1]) * sh
+	var at := func(bay: int, storey: int, v: float) -> Vector3: return o + Vector3(0, (storey + v) * sh, 0) + b.z * ((w + 0.02) * 0.5 - (bay + (win[0] + win[2]) * 0.5) * cell)
+	for f in range(1, mini(floors, 1 + relief)):
+		for q in bays: lot("trim").put(Basis(b.x, b.y * (oh / 2.0), b.z * (ow / 1.5)), at.call(q, f, (win[1] + win[3]) * 0.5), stone)
+	if kind == 3 or r.f() < 0.22:
+		var every := 1 + r.i(2)
+		for f in range(2, mini(floors, 2 + relief)):
+			for q in range(0, bays, every): lot("balcony").put(Basis(b.x * (0.55 if kind == 3 else 1.0), b.y, b.z * (minf(cell * 0.96, 3.2) / 2.7)), at.call(q, f, win[1]) - Vector3(0, 0.1, 0), stone)
+	elif relief > 1:
+		for f in range(2, mini(floors, 3 + relief)):
+			for q in bays: if r.f() < 0.15: lot("ac").put(b, at.call(q, f, win[1]) - Vector3(0, 0.52, 0), Color(1, 1, 1, 0))
+	for z: float in [-0.5, 0.5]: if r.f() < 0.7: lot("pipe").put(Basis(b.x, b.y * ((h - 5.0) / 3.0), b.z), o + Vector3(0, 4.6, 0) + b.z * z * (w - 0.5), Color(0.1, 0.1, 0.105, 0) if r.f() < 0.5 else stone)
+	if not tall and floors > 3 and r.f() < 0.35:
+		var z := (r.f() - 0.5) * (w - 6.0)
+		for q in mini(floors - 2, 5): lot("escape").put(b, o + b.z * z + Vector3(0, 0.4 + sh * (q + 1.0) + 0.6, 0), Color(1, 1, 1, 0))
+
+
+# A row of shops, now and then the door to the flats above, each at the height of the pavement before it. `o` = foot of the wall.
+func _ground_floor(k: float, sg: float, b: Basis, o: Vector3, w: float, stone: Color, night: bool) -> void:
+	var mods := maxi(1, int(w / 4.7))
+	var ww := w / mods
+	var sc := ww / Street.FRONT
+	var cell := r.i(6)
+	var way := r.i(mods) if mods > 2 and r.f() < 0.45 else -1
+	var fascia := Color(stone.r * 0.9, stone.g * 0.9, stone.b * 0.9, 0) if r.f() < 0.5 else [Color(0.05, 0.1, 0.08, 0), Color(0.16, 0.03, 0.025, 0), Color(0.03, 0.05, 0.12, 0), Color(0.05, 0.05, 0.055, 0), Color(0.2, 0.13, 0.06, 0)][r.i(5)] as Color
+	for q in mods:
+		var z := ((q + 0.5) / mods - 0.5) * w
+		var p := o + b.z * z
+		p.y = walk(clampf(k + z * sg / 3.0, 0.0, rows), sg * 12.0).y
+		if q == way:
+			lot("door").put(b, p, stone)
+			if night: lot("halo").put(Basis.from_scale(Vector3.ONE * 2.4), p + b.x * 0.5 + Vector3(0, 2.1, 0), Color(1.0, 0.6, 0.28, 0.35))
+			continue
+		var shop := (cell + q) % 6
+		var bright := r.f() < 0.84
+		var glow := (0.3 + r.f() * 0.34) if night else 0.04
+		var tone: Color = [Color(1.0, 0.72, 0.42), Color(0.95, 0.9, 0.82), Color(0.72, 0.86, 1.0), Color(1.0, 0.6, 0.45)][r.i(4)]
+		var tag: Color = BULBS[r.i(5)]
+		for f: String in ["front", "front0"]: lot(f).put(Basis(b.x, b.y, b.z * sc), p, fascia)
+		var x := b.y.cross(b.x)
+		lot("shop").put2(Basis(x * 4.06 * sc, b.y * 2.52, b.x), p + b.x * 0.06 + Vector3(0, 1.78, 0), Color(tone.r, tone.g, tone.b, glow) if bright else Color(tag.r, tag.g, tag.b, 0.0), Color(shop, 4.06 * sc, 2.52, r.f()))
+		picture(p + b.x * 0.325 + Vector3(0, 3.48, 0), b.x, 3.95 * sc, 0.62, Paint.uv_fascia(shop), Color(1, 1, 1, (0.42 if night else 0.05) if bright else 0.03))
+		if bright and glint: _twin(p + Vector3(0, 1.78, 0), x * 4.06 * sc, b.y * 2.52, b.x, glow * 1.6, Color(Paint.SHOP_PIC.x * shop, Paint.SHOP_BACK.y, Paint.SHOP_PIC.x, Paint.SHOP_PIC.y))
+		if bright and night: lot("spill").put2(Basis(-b.z * 5.4 * sc, -b.x * 5.2, b.y), p + b.x * 2.6 + Vector3(0, 0.014, 0), Color(tone.r, tone.g, tone.b, glow * 1.3), Color(0, 0, 0, r.f()))
+		if r.f() < 0.42:
+			var ac: Color = [Color(0.35, 0.03, 0.03), Color(0.03, 0.14, 0.07), Color(0.03, 0.06, 0.2), Color(0.25, 0.12, 0.02), Color(0.04, 0.04, 0.045)][r.i(5)]
+			lot("awning").put(Basis(b.x, b.y, b.z * (sc * 1.24)), p + b.x * 0.34 + Vector3(0, 2.56, 0), Color(ac.r, ac.g, ac.b, 0))
+
+
+# Neon hung out over the pavement square to the traffic, flat signs on the wall, hoardings on the low roofs.
+func _signs(b: Basis, o: Vector3, sg: float, w: float, h: float, floors: int, night: bool) -> void:
+	var f := b.z * sg
+	var dark := Color(0.02, 0.02, 0.025, 0)
+	var arm := Color(0.05, 0.05, 0.055, 0)
+	for turn in 2:
+		if r.f() > ((0.62 if turn == 0 else 0.42) if night else 0.3): continue
+		var cellN := r.i(12)
+		var tall := turn == 1                       # second sign of a building: the same tube stood on end
+		var nw := (3.2 + r.f() * 1.6) if tall else (2.3 + r.f() * 1.1)
+		var nh := nw * 0.5 if tall else nw * 0.56
+		var ny := (7.0 + r.f() * maxf(0.5, minf(8.0, h - 13.0))) if tall else 5.4 + r.f() * minf(4.0, h - 9.0)
+		var out := (nh if tall else nw) * 0.5 + 0.4
+		var p := o + b.x * out + b.z * (r.f() - 0.5) * (w - 2.0) + Vector3(0, ny, 0)
+		var glow := 0.56 if night else 0.3
+		for e: float in [-1.0, 1.0]:
+			picture(p + f * 0.09 * e, f * e, nw, nh, Paint.uv_neon(cellN), Color(1, 1, 1, glow), Vector3.UP if not tall else b.x)
+		box("plate", b, p, Vector3(nh + 0.1, nw + 0.1, 0.15) if tall else Vector3(nw + 0.08, nh + 0.08, 0.15), dark)
+		var half := nw if tall else nh
+		for e: float in [-0.3, 0.3]: box("bit", b, p - b.x * (out - 0.2) + Vector3(0, e * half, 0), Vector3(0.5, 0.05, 0.05), arm)
+		var nc := Color(Paint.NEON_COLS[cellN % 6]).srgb_to_linear()
+		if night: lot("halo").put(Basis.from_scale(Vector3.ONE * nw * 1.9), p, Color(nc.r, nc.g, nc.b, 0.34))
+	if floors <= 5 and r.f() < 0.3:                 # hoarding on the roof, turned towards the traffic
+		var n := (-f * 0.9 + b.x * 0.45).normalized()
+		var p := o - b.x * 3.0 + Vector3(0, h + 3.2, 0)
+		var ad := r.i(6)
+		picture(p + n * 0.2, n, 8.6, 3.76, Paint.uv_ad(ad), Color(1, 1, 1, 0.3 if night else 0.02))
+		var bb := Basis(n, Vector3.UP, n.cross(Vector3.UP))
+		box("plate", bb, p, Vector3(0.24, 4.0, 8.9), dark)
+		for e: float in [-3.2, 0.0, 3.2]: box("plate", bb, p + bb.z * e - Vector3(0, 2.6, 0), Vector3(0.16, 1.6, 0.16), arm)
+
+
 func _pavement(sg: float, open: bool) -> void:
-	var up := Vector3(0, 0.16, 0)
 	var white := Color(1, 1, 1, 0)
-	var k := 1.5 + r.f()
+	var relief: int = tier.relief
+	var k := 1.1 + r.f() * 0.5
 	while k < rows - 0.5:
-		var clear := not open or absf(k - 10.0) > 3.4
-		if clear and not zone_at(k):
-			var p := pt(k, sg * 7.0) + up
-			var roll := r.f()
-			var lamp_near := absf(k - (5.0 if sg > 0.0 else 15.0)) < 1.0
-			if roll < 0.42 and not lamp_near:
+		var clear := (not open or absf(k - 10.0) > 3.6) and not zone_at(k)
+		var side := _row(k, _r) * sg
+		var lamp_near := absf(k - (5.0 if sg > 0.0 else 15.0)) < 1.15
+		var roll := r.f()
+		if clear:
+			var b := face(k, sg)
+			if roll < 0.3 and not lamp_near and relief > 0:          # parked half on the kerb
+				var car := r.i(3)
+				var turn := 0.0 if r.f() < 0.75 else PI
+				var p := walk(k, sg * 7.25)
+				lot("park%d" % car).put(b * Basis(Vector3.UP, turn + (r.f() - 0.5) * 0.05), p, U.lin(CarMesh.COLORS[r.i(10)]))
+				lot("shade").put(Basis(b.x * 2.3, Vector3.UP, b.z * 4.9), p + Vector3(0, 0.012, 0), white)
+			elif roll < 0.55 and not lamp_near:
 				var kind: String = ["street", "street2"][r.i(2)]
 				var t := 0.62 + r.f() * 0.25
-				lot("pit").put(face(k, sg), pt(k, sg * 8.0) + up, white)
-				lot("t_" + kind).put2(face(k, sg, r.f() * TAU).scaled(Vector3.ONE * (0.85 + r.f() * 0.4)), pt(k, sg * 8.0) + up, Color(t, t * (0.92 + r.f() * 0.12), t * 0.95, 1), Color(0, 0, 0.1, r.f()))
-				hit(k, sg * 8.0, 0.3)
-			elif roll < 0.5: lot("hydrant").put(face(k, sg), p, white); hit(k, sg * 7.0, 0.25)
-			elif roll < 0.62: lot("bin").put(face(k, sg), p + _row(k, _r) * sg * 0.4, white); hit(k, sg * 7.4, 0.3)
-			elif roll < 0.74: lot("bench").put(face(k, sg), p + _row(k, _r) * sg * 1.0, white); hit(k, sg * 8.0, 0.5)
-			elif roll < 0.8 and not open: lot("shelter").put(face(k, sg), p + _row(k, _r) * sg * 0.6, white); hit(k, sg * 7.6, 1.2)
-			else:              # people walking home
-				for q in 1 + r.i(2):
-					var c := 0.55 + r.f() * 0.4
-					var hh := 1.62 + r.f() * 0.25
-					picture(pt(k + r.f() * 0.6, sg * (8.6 + r.f() * 3.0)) + up + Vector3(0, hh * 0.5, 0), _row(k, _f) * -1.0, hh * 0.5, hh, Paint.uv_person(r.i(16)), Color(c, c, c, 0))
-		k += 2.2 + r.f() * 2.0
+				lot("pit").put(b, walk(k, sg * 8.0), white)
+				lot("t_" + kind).put2(face(k, sg, r.f() * TAU).scaled(Vector3.ONE * (0.85 + r.f() * 0.4)), walk(k, sg * 8.0), Color(t, t * (0.92 + r.f() * 0.12), t * 0.95, 1), Color(0, 0, 0.1, r.f()))
+			elif roll < 0.66:
+				lot("bench").put(b, walk(k, sg * 8.0), white)
+				_tub(walk(k + 0.6, sg * 8.0))
+			elif roll < 0.74:
+				lot("hydrant").put(b, walk(k, sg * 6.6), white)
+				lot("bin").put(b, walk(k + 0.5, sg * 7.2), white)
+			elif roll < 0.81 and not open and not lamp_near: _shelter(walk(k, sg * 7.6), b)
+			elif relief > 0 and not lamp_near: lot("bollards").put(Basis(b.x, b.y, b.z * 1.3), walk(k, sg * 6.15), white)
+			if r.f() < 0.2 + 0.1 * relief: _by_the_wall(k + r.f(), sg, b)
+		if clear and r.f() < 0.62:                # people walking home
+			for q in 1 + r.i(2):
+				var c := 0.55 + r.f() * 0.4
+				var hh := 1.62 + r.f() * 0.25
+				picture(walk(k + r.f() * 1.6, sg * (8.8 + r.f() * 2.8)) + Vector3(0, hh * 0.5, 0), _row(k, _f) * (-1.0 if r.f() < 0.8 else 1.0), hh * 0.5, hh, Paint.uv_person(6 + r.i(10) if def.wet else r.i(10)), Color(c, c, c, 0))
+		k += 2.0 + r.f() * 0.5
+
+
+func _shelter(o: Vector3, b: Basis) -> void:
+	lot("shelter").put(b, o, Color(1, 1, 1, 0))
+	var ad := r.i(3)
+	for e: float in [-1.0, 1.0]: picture(o + Vector3(0, 1.35, 0) + b.z * (-1.84 + 0.035 * e), b.z * e, 0.94, 1.42, Paint.uv_poster(ad), Color(1, 1, 1, 0.34 if def.night else 0.04))
+
+
+func _tub(o: Vector3) -> void:
+	lot("tub").put(Basis.IDENTITY, o, Color(1, 1, 1, 0))
+	var t := 0.6 + r.f() * 0.3
+	lot("card").put2(Basis(Vector3.UP, r.f() * TAU).scaled(Vector3(1.15, 1.1, 1.15)), o + Vector3(0, 0.5, 0), Color(t, t, t * 0.9, 1), Color(0.25 * r.i(2), 0.75, 0.04, r.f()))
+
+
+func _by_the_wall(k: float, sg: float, b: Basis) -> void:
+	if zone_at(k): return
+	var o := walk(k, sg * 12.5)
+	if r.f() < 0.45:
+		var c: Color = [Color(0.6, 0.03, 0.03, 0), Color(0.03, 0.12, 0.45, 0), Color(0.05, 0.3, 0.16, 0), Color(0.5, 0.5, 0.52, 0)][r.i(4)]
+		lot("vend").put(b, o, c)
+		picture(o + b.x * 0.79 + b.z * -0.12 + Vector3(0, 1.17, 0), b.x, 0.68, 1.26, Paint.uv_goods(r.f() * 0.6, 0.3), Color(1, 1, 1, 0.4 if def.night else 0.1))
+		if def.night: lot("spill").put2(Basis(-b.z * 2.2, -b.x * 2.6, b.y), o + b.x * 2.0 + Vector3(0, 0.016, 0), Color(0.75, 0.88, 1.0, 0.45), Color(0, 0, 0, r.f()))
+	else: lot("heap").put(b * Basis(Vector3.UP, (r.f() - 0.5) * 0.3), o, Color(1, 1, 1, 0))
+
+
+# Wires from wall to wall: some carry strings of bulbs, some just sag.
+func _cables(open: bool) -> void:
+	for q in 1 + mini(2, tier.relief):
+		var k := 1.5 + q * 6.0 + r.f() * 4.5
+		if k > rows - 1.0 or (open and absf(k - 10.0) < 4.0) or minf(absf(k - 5.0), absf(k - 15.0)) < 0.8: continue
+		var y := 7.2 + r.f() * 2.6
+		var a := pt(k, -13.0) + Vector3(0, y + r.f(), 0)
+		var e := pt(k + (r.f() - 0.5) * 2.0, 13.0) + Vector3(0, y + r.f(), 0)
+		var lit := r.f() < 0.6
+		var one: Color = BULBS[0] if r.f() < 0.6 else BULBS[1]
+		var many := r.f() < 0.4
+		var seg := 14
+		var prev := a
+		for m in seg:
+			var t := (m + 1.0) / seg
+			var p := a.lerp(e, t) - Vector3(0, 4.0 * t * (1.0 - t) * 1.1, 0)
+			var z := p - prev
+			var x := Vector3.UP.cross(z).normalized() * 0.018
+			lot("bit").put(Basis(x, Vector3(0, 0.018, 0), z), (prev + p) * 0.5, Color(0.006, 0.006, 0.006, 0))
+			if lit and m < seg - 1:
+				var c: Color = BULBS[r.i(5)] if many else one
+				lot("bulb").put(Basis.from_scale(Vector3.ONE * (0.15 if many else 0.3)), p - Vector3(0, 0.12, 0), Color(c.r, c.g, c.b, 0))
+			prev = p
+
+
+# Gullies at the kerb, covers in the lanes, reflecting studs between the lines.
+func _ironwork(open: bool) -> void:
+	var lie := func(k: float, x: float, w: float, l: float, kind: float) -> void:
+		lot("decal").put2(Basis(_row(k, _b) * w, _row(k, _f) * l, _row(k, _u)), pt(k, x) + Vector3(0, 0.008, 0), Color(1, 1, 1, 0), Color(-kind, 0, 0, r.f()))
+	for sg: float in [-1.0, 1.0]:
+		for k: float in [1.0, 11.0 if not open else 15.0]: lie.call(k, sg * 5.24, 0.42, 0.62, 2.0)
+	for q in 2: lie.call(1.0 + r.f() * (rows - 2.0), (2.75 if r.f() < 0.5 else -2.75) + (r.f() - 0.5) * 1.6, 0.8, 0.8, 1.0)
+
+
+func _studs() -> void:
+	var open := junction.y > 0.0
+	for m in 5:
+		var k := (8.0 + 12.0 * m) / 3.0
+		if k > rows or (open and absf(k - 10.0) * 3.0 < junction.y + 5.0): continue
+		var b := Basis(_row(k, _b), _row(k, _u), -_row(k, _f))
+		lot("stud").put(b, pt(k, 0.0), Color(1.0, 0.72, 0.2, 0))
+		for sg: float in [-1.0, 1.0]: lot("stud").put(b, pt(k, sg * 5.3), Color(1, 1, 1, 0) if sg < 0.0 else Color(1.0, 0.16, 0.08, 0))
 
 
 func _corner(sg: float) -> void:
 	var white := Color(1, 1, 1, 1)
-	var up := Vector3(0, 0.16, 0)
+	var up := Vector3(0, KERB, 0)
 	var k := 10.0 - (junction.y + 1.0) / 3.0 * sg          # each side's lights stand before the crossing for its own traffic
-	lot("signal").put(face(k, sg), pt(k, sg * 6.5) + up, white)
+	lot("signal").put(face(k, sg), walk(k, sg * 6.5), white)
 	hit(k, sg * 6.5, 0.2)
 	var b := face(10.0, sg)
 	for e in 4:                # concrete blocks and a board across the mouth of the side street
@@ -535,6 +787,98 @@ func _country() -> void:
 	if open: _crossroads()
 
 
+# Everything from here on is drawn from its own run of random numbers, so that what riders can crash into stays where 1.x had it.
+# Nothing solid goes closer than 27 m: that is as far off the road as one can ride.
+func _landmarks() -> void:
+	var d := Rng.new(int(def.seed) * 977 + ci * 6151 + 5)
+	var biome: String = def.biome
+	var white := Color(1, 1, 1, 0)
+	var spot := func(k: float, x: float, foot: float) -> Vector3:          # lowest ground under something `foot` metres wide, or INF where it cannot stand
+		var o := gpt(k, x)
+		if absf(o.x - track.road_x_at(o.z)) < 26.0 or track.road_dist(o.x, o.z) < absf(x) * 0.6: return Vector3.INF
+		for e: Vector2 in [Vector2(foot, 0), Vector2(-foot, 0), Vector2(0, foot), Vector2(0, -foot)]: o.y = minf(o.y, track.height_at(o.x + e.x, o.z + e.y, cache))
+		return Vector3.INF if def.sea and o.y < 2.6 else o
+	var side := 1.0 if def.sea or d.f() < 0.5 else -1.0
+	var k := d.f() * (rows - 1)
+	var open := junction.y > 0.0
+	var roll := d.f()
+	var put := func(kind: String, k_: float, x: float, foot: float, s: float, yaw: float, c: Color) -> bool:
+		var o: Vector3 = spot.call(k_, x, foot)
+		if o == Vector3.INF or (open and absf(k_ - 10.0) * 3.0 < junction.y + foot + 3.0): return false
+		lot(kind).put(face(k_, signf(x), yaw).scaled(Vector3.ONE * s), o, c)
+		return true
+	if biome == "desert":
+		if roll < 0.34:
+			var c: Color = track.pal.rock.lerp(track.pal.rock2, d.f()) * (0.95 + d.f() * 0.3)
+			put.call("butte", k, side * (130.0 + d.f() * 130.0), 10.0, 0.7 + d.f() * 1.1, d.f() * TAU, Color(c.r, c.g, c.b, 0))
+		elif roll < 0.42: put.call("windpump", k, side * (34.0 + d.f() * 22.0), 1.5, 1.0, d.f() * 0.8 - 0.4, white)
+		elif roll < 0.46: put.call("mast", k, side * (110.0 + d.f() * 60.0), 1.0, 1.0, 0.0, white)
+	elif biome == "forest":
+		if roll < 0.16: put.call("logs", k, side * (28.0 + d.f() * 6.0), 2.5, 1.0, (d.f() - 0.5) * 0.3, white)
+		elif roll < 0.21: put.call("mast", k, side * (120.0 + d.f() * 60.0), 1.0, 1.0, 0.0, white)
+		elif roll < 0.25: put.call("barn", k, side * (44.0 + d.f() * 20.0), 7.0, 0.8, (d.f() - 0.5) * 0.6, white)
+	else:
+		if roll < 0.13:
+			if put.call("barn", k, side * (42.0 + d.f() * 26.0), 7.0, 0.85 + d.f() * 0.2, (d.f() - 0.5) * 0.7, white) and d.f() < 0.8:
+				put.call("silo", clampf(k + 4.2, 0.0, rows), side * (46.0 + d.f() * 16.0), 2.0, 0.8 + d.f() * 0.3, 0.0, white)
+		elif roll < 0.33: for q in 1 + d.i(2): put.call("turbine", d.f() * rows, side * (150.0 + d.f() * 130.0), 3.0, 0.85 + d.f() * 0.25, PI * 0.5 * side + (d.f() - 0.5) * 0.5, white)
+		if def.sea:
+			for q in 2:            # stacks in the surf, where the cliff has lost a piece
+				if d.f() > 0.5: continue
+				var o := _row(d.f() * rows, _p) - _row(10.0 if rows > 10 else 0.0, _r) * (58.0 + d.f() * 120.0)
+				if track.height_at(o.x, o.z, cache) > -0.5 or track.road_dist(o.x, o.z) < 46.0: continue
+				var s := 3.0 + pow(d.f(), 2.0) * 12.0
+				var c: Color = track.pal.rock.lerp(track.pal.rock2, d.f()) * 0.8
+				lot("rock%d" % d.i(2)).put(Basis.from_euler(Vector3(0, d.f() * TAU, 0)).scaled(Vector3(s, s * (1.1 + d.f() * 0.9), s * (0.7 + d.f() * 0.5))), Vector3(o.x, -s * 0.2, o.z), Color(c.r, c.g, c.b, 0))
+			if d.f() < 0.1:
+				var o := _row(10.0 if rows > 10 else 0.0, _p) - _row(10.0 if rows > 10 else 0.0, _r) * (260.0 + d.f() * 260.0)
+				if track.height_at(o.x, o.z, cache) < -2.0: lot("boat").put(Basis(Vector3.UP, d.f() * TAU).scaled(Vector3.ONE * (1.0 + d.f())), Vector3(o.x, 0, o.z), white)
+			if ci % 23 == int(def.seed) % 23: put.call("lighthouse", 10.0, 44.0, 5.0, 1.0, 0.0, white)
+	# grass in drifts along the verge, with flowers where the soil is good
+	if biome != "city" and tier.grass > 0:
+		var lush := 0.35 if biome == "desert" else 1.0
+		for kk in rows:
+			for sg: float in [-1.0, 1.0]:
+				if def.sea and sg < 0.0: continue
+				if open and absf(kk - 10.0) * 3.0 < junction.y + 3.0: continue
+				var thick := track.noise.n2((s0 + kk * 3.0) / 21.0 + sg * 40.0, 11.3) * 0.5 + 0.55
+				for q in int(tier.grass * 1.6 * lush * thick + d.f()):
+					var x := 7.6 + pow(d.f(), 1.8) * 16.0
+					var kq := kk + d.f()
+					var o := gpt(kq, sg * x)
+					o.y -= 0.05
+					var h := 0.34 + d.f() * 0.5
+					var t := 0.7 + d.f() * 0.4
+					lot("grass").put2(Basis(Vector3.UP, d.f() * TAU).scaled(Vector3(h * 1.5, h, h * 1.5)), o, Color(t, t * (0.93 + d.f() * 0.12), t * 0.92, 1), Color((2 if d.f() < 0.66 else 3) * 0.25, 0.75, 0.05 + h * 0.03, d.f()))
+	if biome != "city" and tier.turf > 0: _turf(biome, open)
+
+
+# Blades of grass (shaders/turf.gdshader) from the gravel outwards, thicker and taller away from the road, in the colour of the ground.
+const FLOWERS := [Color(0.75, 0.72, 0.62), Color(0.72, 0.5, 0.05), Color(0.34, 0.2, 0.6), Color(0.6, 0.09, 0.05)]
+
+
+func _turf(biome: String, open: bool) -> void:
+	var g := Rng.new(int(def.seed) * 577 + ci * 3907 + 3)
+	var much: float = tier.turf * {"desert": 0.2, "coast": 0.85, "forest": 1.0}[biome]
+	for kk in rows:
+		if in_zone(s0 + kk * 3.0) or open and absf(kk + 0.5 - 10.0) * 3.0 < junction.y + 3.5: continue
+		for sg: float in [-1.0, 1.0]:
+			var soil := gpt(kk + 0.5, sg * 11.0)
+			if def.sea and soil.y < 2.4: continue
+			var c := track.terrain_color(soil.x, soil.z, soil.y, 1.0)
+			if biome == "desert": c = c.lerp(Color(0.2, 0.19, 0.07), 0.55)
+			var w := track.noise.n2((s0 + kk * 3.0) / 17.0 + sg * 23.0, 4.7)
+			var bloom: Color = FLOWERS[g.i(4)] if biome != "desert" and w > 0.3 and g.f() < 0.5 else Color.BLACK
+			for q in int(much * (0.75 + 0.6 * w) + g.f()):
+				var x := 7.9 + pow(g.f(), 1.4) * 8.5
+				var o := gpt(kk + g.f(), sg * x)
+				o.y -= 0.03
+				var h := (0.2 + 0.24 * g.f()) * lerpf(0.65, 1.3, clampf((x - 7.9) / 3.5, 0.0, 1.0))
+				var t := 0.82 + 0.36 * g.f()
+				var s := 1.1 + 0.6 * g.f()
+				lot("turf").put2(Basis(Vector3.UP, g.f() * TAU).scaled(Vector3(s, h, s)), o, Color(c.r * t, c.g * t, c.b * t, 1), bloom if g.f() < 0.5 else Color.BLACK)
+
+
 func sg_guard() -> float: return -1.0 if def.guard == "L" else 1.0 if def.guard == "R" else 0.0
 
 
@@ -589,7 +933,7 @@ func _pole(kk: int, i: int) -> void:
 			var e := p0.lerp(p1, t) - Vector3(0, 4.0 * t * (1.0 - t) * 0.9, 0)
 			var z := e - prev
 			var x := Vector3.UP.cross(z).normalized() * 0.022
-			lot("wire").put(Basis(x, Vector3(0, 0.022, 0), z), (prev + e) * 0.5, Color(0.006, 0.006, 0.006, 0))
+			lot("bit").put(Basis(x, Vector3(0, 0.022, 0), z), (prev + e) * 0.5, Color(0.006, 0.006, 0.006, 0))
 			prev = e
 
 
@@ -599,9 +943,12 @@ func _billboard(kk: int) -> void:
 	var b := face(kk, 1.0)
 	var o := q + Vector3(0, 7.6, 0)
 	picture(o - _f[kk] * 0.02, -_f[kk], 10.4, 4.55, Paint.uv_ad(r.i(6)), Color(1, 1, 1, 0.2 if def.night else 0.0))
-	box("cube", b, o + _f[kk] * 0.2, Vector3(10.8, 4.95, 0.34), Color(0.045, 0.045, 0.05, 0))
-	for e: float in [-3.5, 3.5]: box("cube", b, q + b.x * e + _f[kk] * 0.35 + Vector3(0, 2.4, 0), Vector3(0.34, 6.6, 0.34), Color(0.07, 0.07, 0.075, 0))
-	box("cube", b, q - _f[kk] * 0.55 + Vector3(0, 5.1, 0), Vector3(10.0, 0.08, 0.7), Color(0.08, 0.08, 0.085, 0))
+	box("plate", b, o + _f[kk] * 0.2, Vector3(10.8, 4.95, 0.34), Color(0.08, 0.08, 0.085, 0))
+	for e: float in [-3.5, 3.5]: box("plate", b, q + b.x * e + _f[kk] * 0.35 + Vector3(0, 2.4, 0), Vector3(0.34, 6.6, 0.34), Color(0.13, 0.13, 0.135, 0))
+	box("plate", b, q - _f[kk] * 0.55 + Vector3(0, 5.1, 0), Vector3(10.0, 0.08, 0.7), Color(0.14, 0.14, 0.145, 0))
+	for e: float in [-3.6, 0.0, 3.6]:                 # lamps on arms below the picture
+		box("bit", b, q + b.x * e - _f[kk] * 0.85 + Vector3(0, 5.25, 0), Vector3(0.05, 0.05, 1.3), Color(0.05, 0.05, 0.05, 0))
+		if def.night: lot("halo").put(Basis.from_scale(Vector3.ONE * 1.5), q + b.x * e - _f[kk] * 1.5 + Vector3(0, 5.3, 0), Color(1.0, 0.85, 0.6, 0.5))
 
 
 func _fence(kk: int, i: int) -> void:
@@ -645,9 +992,9 @@ func _crossroads() -> void:
 				lot("pumps").put(b, o, Color(0.5, 0.04, 0.02, 0))
 				box("cube", b, o + Vector3(0, -0.9, 0), Vector3(15, 1.84, 17), Color(0.1, 0.1, 0.1, 0))
 				var sp := gpt(kh - 2.6 * sg, sg * 13.0)
-				box("cube", b, sp + Vector3(0, 3.0, 0), Vector3(0.3, 7.0, 0.3), Color(0.12, 0.12, 0.13, 0))
+				box("plate", b, sp + Vector3(0, 3.0, 0), Vector3(0.3, 7.0, 0.3), Color(0.12, 0.12, 0.13, 0))
 				for f: float in [-1.0, 1.0]: picture(sp + Vector3(0, 6.6, 0) + _row(kh, _f) * f * 0.17, _row(kh, _f) * f, 3.6, 1.6, Paint.uv_ad(1), Color(1, 1, 1, 0.35 if night else 0.08))
-				box("cube", b, sp + Vector3(0, 6.6, 0), Vector3(3.7, 1.7, 0.28), Color(0.04, 0.04, 0.045, 0))
+				box("plate", b, sp + Vector3(0, 6.6, 0), Vector3(3.7, 1.7, 0.28), Color(0.04, 0.04, 0.045, 0))
 				if night: lot("halo").put(Basis.from_scale(Vector3.ONE * 9.0), o + Vector3(0, 4.4, 0), Color(1.0, 0.9, 0.75, 0.3))
 			else:
 				o.y = low - 0.1
@@ -690,7 +1037,7 @@ func _race_day() -> void:
 				var c := 0.6 + r.f() * 0.4
 				var p: Vector3 = g.call(kk + r.f(), d0 + 0.7 + r.f() * 4.2)
 				var look := (n - _f[kk] * (0.5 + r.f() * 0.6)).normalized()
-				picture(p + Vector3(0, hh * 0.5 - 0.03, 0), look, hh * 0.5, hh, Paint.uv_person(r.i(16)), Color(c, c, c, 1))
+				picture(p + Vector3(0, hh * 0.5 - 0.03, 0), look, hh * 0.5, hh, Paint.uv_person(r.i(16) if def.wet else r.i(10)), Color(c, c, c, 1))
 			if not city and sg > 0.0 and s >= Track.START_S + 58.0 and s < Track.START_S + 130.0: _stand(kk)
 	if ci == 1 or ci == 0: _grid_paint()
 	_line(track.finish)
@@ -721,16 +1068,20 @@ func _grid_paint() -> void:
 
 func _gantry(kk: int, finish: bool) -> void:
 	var b := face(kk, 1.0)
-	var steel := Color(0.07, 0.073, 0.08, 0)
+	var white := Color(1, 1, 1, 0)
 	var c := _p[kk]
 	for sg: float in [-1.0, 1.0]:
-		var p := gpt(kk, sg * 7.6) if not def.city else pt(kk, sg * 7.6)
-		box("cube", b, p + Vector3(0, 3.6, 0), Vector3(0.5, 8.4, 0.5), steel)
+		var p := gpt(kk, sg * 7.6) if not def.city else pt(kk, sg * 7.6) + Vector3(0, KERB, 0)
+		var up := c.y + 7.9 - p.y
+		for q in 3: lot("truss").put(Basis(b.z, b.x, Vector3(0, up / 9.0, 0)), p + Vector3(0, (q + 0.5) * up / 3.0, 0), white)
+		box("plate", b, p + Vector3(0, 0.03, 0), Vector3(1.1, 0.1, 1.1), Color(0.2, 0.2, 0.21, 0))
 		hit(kk, sg * 7.6, 0.45)
-	box("cube", b, c + Vector3(0, 7.0, 0), Vector3(15.8, 1.5, 0.5), steel)
-	for e in 2: box("cube", b, c + Vector3(0, 7.9 - e * 1.8, 0), Vector3(15.8, 0.1, 0.7), Color(0.3, 0.31, 0.33, 0))
-	picture(c - _f[kk] * 0.27 + Vector3(0, 7.0, 0), -_f[kk], 15.0, 1.4, Paint.uv_gantry(finish), Color(1, 1, 1, 0.3 if def.night else 0.06))
-	if not finish: box("cube", b, c - _f[kk] * 0.5 + Vector3(0, 5.55, 0), Vector3(3.5, 0.82, 0.28), Color(0.006, 0.006, 0.007, 0))
+	for q in 5:
+		for y: float in [7.9, 6.1]: lot("truss").put(Basis(b.y, b.z, b.x * (15.7 / 15.0)), c + b.x * ((q - 2.0) * 3.14) + Vector3(0, y, 0), white)
+	for e in 9: box("bulb", b, c + b.x * ((e - 4.0) * 1.7) - _f[kk] * 0.42 + Vector3(0, 8.2, 0), Vector3(0.24, 0.24, 0.24), Color(1.0, 0.82, 0.55, 0) * (1.0 if def.night else 0.25))
+	box("plate", b, c - _f[kk] * 0.28 + Vector3(0, 7.0, 0), Vector3(15.3, 1.5, 0.05), Color(0.05, 0.05, 0.055, 0))
+	picture(c - _f[kk] * 0.32 + Vector3(0, 7.0, 0), -_f[kk], 15.0, 1.4, Paint.uv_gantry(finish), Color(1, 1, 1, 0.3 if def.night else 0.06))
+	if not finish: box("plate", b, c - _f[kk] * 0.5 + Vector3(0, 5.55, 0), Vector3(3.5, 0.82, 0.28), Color(0.012, 0.012, 0.013, 0))
 
 
 func _stand(kk: int) -> void:
@@ -747,8 +1098,8 @@ func _stand(kk: int) -> void:
 		for m in int(tier.crowd):
 			var hh := 1.5 + r.f() * 0.3
 			var q := 0.6 + r.f() * 0.4
-			picture(c + h * (d + (r.f() - 0.5) * 0.7) + _f[kk] * (r.f() - 0.5) * 3.0 + Vector3(0, top + hh * 0.5 - 0.03, 0), (-h - _f[kk] * 0.5).normalized(), hh * 0.5, hh, Paint.uv_person(r.i(16)), Color(q, q, q, 1))
-	box("cube", b, c + h * 19.3 + Vector3(0, 7.6, 0), Vector3(10.2, 0.35, 3.04), Color(0.34, 0.03, 0.02, 0))
-	box("cube", b, c + h * 14.3 + Vector3(0, 7.2, 0), Vector3(0.2, 0.9, 3.04), Color(0.6, 0.6, 0.58, 0))
-	box("cube", b, c + h * 23.3 + Vector3(0, 2.5, 0), Vector3(0.25, 10.2, 3.04), Color(0.055, 0.058, 0.07, 0))
-	if kk % 4 == 0: box("cube", b, c + h * 14.6 + Vector3(0, 3.6, 0), Vector3(0.16, 8.0, 0.16), Color(0.24, 0.25, 0.27, 0))
+			picture(c + h * (d + (r.f() - 0.5) * 0.7) + _f[kk] * (r.f() - 0.5) * 3.0 + Vector3(0, top + hh * 0.5 - 0.03, 0), (-h - _f[kk] * 0.5).normalized(), hh * 0.5, hh, Paint.uv_person(r.i(16) if def.wet else r.i(10)), Color(q, q, q, 1))
+	box("plate", b, c + h * 19.3 + Vector3(0, 7.6, 0), Vector3(10.2, 0.35, 3.04), Color(0.34, 0.03, 0.02, 0))
+	box("plate", b, c + h * 14.3 + Vector3(0, 7.2, 0), Vector3(0.2, 0.9, 3.04), Color(0.6, 0.6, 0.58, 0))
+	box("plate", b, c + h * 23.3 + Vector3(0, 2.5, 0), Vector3(0.25, 10.2, 3.04), Color(0.055, 0.058, 0.07, 0))
+	if kk % 4 == 0: box("plate", b, c + h * 14.6 + Vector3(0, 3.6, 0), Vector3(0.16, 8.0, 0.16), Color(0.24, 0.25, 0.27, 0))

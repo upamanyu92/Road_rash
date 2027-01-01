@@ -208,7 +208,13 @@ func garage() -> void:
 	left.size_flags_horizontal = SIZE_EXPAND_FILL
 	left.add_theme_constant_override("separation", -6)
 	left.add_child(logo(int(clampf(size.x * 0.1, 46, 84)) if not short else 52))
-	if not short:
+	if g.test_build():
+		var tb := PanelContainer.new()
+		tb.add_theme_stylebox_override("panel", Kit.box(Kit.GLASS, Kit.LINE, 6, 9, 3))
+		tb.size_flags_horizontal = SIZE_SHRINK_BEGIN
+		tb.add_child(Kit.label("TEST BUILD · everything unlocked, your career is safe", Kit.txt(), 12, Kit.ACC2))
+		left.add_child(tb)
+	elif not short:
 		var tag := Kit.label("Outlaw road racing. Weapons optional, brakes discouraged.", Kit.txt(false), 15, Kit.DIM)
 		tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		left.add_child(tag)

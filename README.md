@@ -99,22 +99,41 @@ real phones**.
 | Target | 30 fps | 60 fps | 60 fps | 60 fps |
 | 3D resolution (falls when frames run long) | 72–50 % | 82–55 % | 100–60 % | 100–70 % |
 | ... but never more lines than | 780 | 900 | 1080 | 1440 |
-| Antialiasing | – | – | 2× MSAA | 4× MSAA |
+| Antialiasing | – | FXAA | 2× MSAA + FXAA | 4× MSAA |
 | Bikes and riders (share of triangles) | 30 % | 50 % | all | all |
+| Storeys with real window surrounds, balconies, air conditioners | – | 1 | 3 | 5 |
+| Patches of grass blades per 3 m of verge | – | 3 | 9 | 15 |
 | Sun shadows | blobs only | 1024, 42 m | 1024, 60 m | 2048, 85 m |
-| Normal maps | – | yes | yes | yes |
-| Wet road | sky reflection | sky reflection | mirror camera, half size | mirror camera, half size |
+| Surface relief, rooms behind the windows | – | yes | yes | yes |
+| Wet road | sky and lamp streaks | + signs, shops and headlights mirrored one by one | mirror camera, half size | mirror camera, half size |
 | Bloom | glow sprites | yes | yes | yes |
-| Light shafts (lamps + headlights) | 2 + 2, no depth fade | 4 + 4 | 6 + 6 | 8 + 8 |
-| Speed blur, rider kept sharp | – | – | 6 taps | 10 taps |
+| Fog | height mist, per vertex | per pixel, 8 drifting wisps | 16 wisps, sun shafts | 24 wisps, sun shafts |
+| Light beams (lamps + headlights) | 2 + 2, no depth fade | 4 + 4 | 6 + 6 | 8 + 8 |
+| Rain: streaks / splashes | 600 / – | 1300 / 60 | 2400 / 140, drops on the lens | 3800 / 220, drops on the lens |
+| Speed blur, rider kept sharp | – | – | 8 taps | 12 taps |
 | Chain solver iterations / live chains | 4 / 1 | 8 / 2 | 12 / 3 | 16 / 5 |
 | View distance | 560 m | 720 m | 900 m | 1200 m |
 
 All of it is one table in `game/core/quality.gd`. **Auto** goes by the GPU, memory
-and core count, and picks Medium when in doubt.
+and core count, and picks Medium when in doubt. It also learns: after a race that ran late for 20 seconds with the
+resolution already at its lowest, it takes the next tier down, until the game is updated or the setting is changed by hand.
 Every tier has the filmic tone curve, the teal-and-amber lookup table, a light vignette and grain, and
-a field of view that opens with speed. *Motion: reduced* turns off the blur, most of the camera roll
-and shake, and most of the field-of-view change.
+a field of view that opens with speed. *Motion: reduced* turns off the blur, the drops on the lens, most of the
+camera roll and shake, and most of the field-of-view change.
+
+How the look is made, all of it on the phone and none of it downloaded:
+
+- **Materials.** Fifteen surfaces (brick, ashlar, asphalt, leather, paint ...) are baked at the first launch: one shader draws
+  height, roughness and tone, a second derives slope and the shade of the hollows (`core/texlab.gd`, `shaders/bake_mat`, `bake_pbr`).
+- **Streets.** Buildings are single boxes whose windows are recessed, with a room behind each, worked out in the shader
+  (`shaders/facade`, `shop`); what sticks out of the wall is geometry (`world/street.gd`, `world/chunk.gd`).
+- **Reflections.** High and Ultra draw the scene again from a camera mirrored in the road (`fx/mirror.gd`); there the bikes are
+  simple stand-ins. Medium gives every sign, shop window and headlight an upside-down twin instead, drawn only where the stencil
+  says "road" (`shaders/glint`).
+- **Fog.** The Mobile renderer has no volumetric fog, so the shaders do it themselves, in closed form: mist that thins with height,
+  light scattered around the sun, street light caught near the ground (`shaders/fog.gdshaderinc`), lamp cones as an exact integral
+  along the line of sight (`shaders/beam`), wisps on soft cards (`shaders/mist`).
+- **Grade.** A colour look-up table per mood, built from `core/look.gd`, after a filmic curve (`fx/grade.gd`).
 
 A phone without usable Vulkan falls back to Godot's OpenGL renderer; there the game offers Low and
 Medium only.
@@ -127,15 +146,18 @@ render scale, Android's thermal status and the battery temperature. COPY puts th
 clipboard; the raw numbers are also in logcat under `RIOTBENCH`.
 
 **No device numbers are recorded here yet.** Development used a software renderer, which says
-nothing about phone frame rates. These two do carry over (measured with the same test at 1200 × 540):
+nothing about phone frame rates. What a frame consists of does carry over (`survey=8` on levels 1, 3, 4, 11 and 24, shadows
+and puddle mirror included; memory on level 4 at 1200 × 540):
 
 | | Low | Medium | High | Ultra |
 | --- | --- | --- | --- | --- |
-| Draw calls a frame, shadows and puddle mirror included | 140–150 | 170–230 | 230–320 | up to 390 |
-| Graphics memory | 95 MB | 125 MB | 205 MB | 225 MB |
+| Draw calls a frame | 110–175 | 150–255 | 190–405 | 230–500 |
+| Triangles a frame, typical | 60–95 k | 120–215 k | 280–460 k | 355–610 k |
+| ... and at most, with the whole field on the grid | 130 k | 325 k | 660 k | 715 k |
+| Graphics memory | 100 MB | 140 MB | 215 MB | 230 MB |
 
-On High and Ultra the top of the range is the rain, where the mirror draws the scene a second time. The web version
-needed 290–490 draw calls.
+On High and Ultra the top of the range is the rain in the city, where the mirror draws the scene a second time. The web
+version needed 290–490 draw calls for far less.
 
 ## Project layout
 
@@ -146,7 +168,7 @@ game/                      the Godot project
   core/                    levels and tuning (config.gd), saves, quality tiers, texture baking
   world/                   sky and weather, roadside chunks, trees, buildings
   views/                   bike, rider and car meshes, posing, instanced drawing
-  fx/                      chain, puddle mirror, light shafts, grade, blur, particles, performance test
+  fx/                      chain, puddle mirror, light beams, mist, rain, grade, blur, particles, performance test
   ui/, input/, audio/, net/
   shaders/
   tests/                   see below
@@ -158,7 +180,7 @@ tools/parity/              dumps reference data from the 1.x game for the parity
 ## Running, testing, building
 
 Open `game/` in Godot 4.8, or run `godot --path game`. Useful from a shell, after `--`:
-`level=4 quality=high race=1`, `bench=60`, `shot=/tmp/a.png@6.5`.
+`level=4 quality=high race=1`, `bench=60`, `shot=/tmp/a.png@6.5`, `survey=8` (draw calls and triangles at eight places along the level).
 
 ```
 tools/test.sh quick        # no display needed
@@ -168,7 +190,7 @@ tools/test.sh all          # also plays the real app through its input events (n
 - `parity_world`, `parity_race`: levels, random numbers, terrain and eight seeded races against values
   dumped from the 1.x game. Every rider is compared every 20 frames.
 - `flow_test`: garage, touch, tilt, gamepad, pause, losing focus, back button, a whole race, saving.
-- `net_test`, `chain_test`, `quality_test`, `migrate_test` (reads a 1.x save out of a real Chromium database).
+- `net_test`, `chain_test`, `quality_test`, `save_test`, `migrate_test` (reads a 1.x save out of a real Chromium database).
 - `tools/android/smoke.sh`: the APK on real Android. CI runs it in an emulator on every pull request: it installs the
   last 1.x release, changes a setting, updates to the new build and checks the save, the first race, the back button,
   going to the background and coming back. It works on a phone over `adb` as well.
@@ -177,6 +199,10 @@ tools/test.sh all          # also plays the real app through its input events (n
 build (`versionCode` = 1000 + commits on `main`, `versionName` = `<game/VERSION>.<commits>`), signs it with the
 upload key from the repository secrets, checks it against Play's rules and publishes a GitHub release with the
 `.aab` and an `.apk`. Pull requests get the same tests and a test APK as an artifact of the run.
+
+**Test builds have everything open.** An APK from a pull request (version `2.0.14-test15`) starts with every level, bike
+and weapon unlocked. It keeps its own save, which starts as a copy of the career; the career itself is not touched and is
+back when a release is installed over it. Releases keep the locked progression.
 
 On your own machine, with a JDK 17+, the Android SDK (platform 36, the NDK named in Godot's template) and
 your upload key:
