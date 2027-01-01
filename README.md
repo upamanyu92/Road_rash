@@ -190,7 +190,7 @@ tools/test.sh all          # also plays the real app through its input events (n
 - `parity_world`, `parity_race`: levels, random numbers, terrain and eight seeded races against values
   dumped from the 1.x game. Every rider is compared every 20 frames.
 - `flow_test`: garage, touch, tilt, gamepad, pause, losing focus, back button, a whole race, saving.
-- `net_test`, `chain_test`, `quality_test`, `migrate_test` (reads a 1.x save out of a real Chromium database).
+- `net_test`, `chain_test`, `quality_test`, `save_test`, `migrate_test` (reads a 1.x save out of a real Chromium database).
 - `tools/android/smoke.sh`: the APK on real Android. CI runs it in an emulator on every pull request: it installs the
   last 1.x release, changes a setting, updates to the new build and checks the save, the first race, the back button,
   going to the background and coming back. It works on a phone over `adb` as well.
@@ -199,6 +199,10 @@ tools/test.sh all          # also plays the real app through its input events (n
 build (`versionCode` = 1000 + commits on `main`, `versionName` = `<game/VERSION>.<commits>`), signs it with the
 upload key from the repository secrets, checks it against Play's rules and publishes a GitHub release with the
 `.aab` and an `.apk`. Pull requests get the same tests and a test APK as an artifact of the run.
+
+**Test builds have everything open.** An APK from a pull request (version `2.0.14-test15`) starts with every level, bike
+and weapon unlocked. It keeps its own save, which starts as a copy of the career; the career itself is not touched and is
+back when a release is installed over it. Releases keep the locked progression.
 
 On your own machine, with a JDK 17+, the Android SDK (platform 36, the NDK named in Godot's template) and
 your upload key:

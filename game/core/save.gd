@@ -3,6 +3,7 @@ class_name SaveGame
 extends RefCounted
 
 const PATH := "user://save.json"
+const TEST_PATH := "user://save-test.json"
 
 var path := PATH
 var cash := 0
@@ -53,6 +54,17 @@ static func load_from(p := PATH) -> SaveGame:
 
 static func exists(p := PATH) -> bool:
 	return FileAccess.file_exists(p) or FileAccess.file_exists(p + ".bak")
+
+
+# For test builds: every level, bike and weapon open, in a file of its own that starts as a copy of the career. Nothing done in a test
+# build reaches the career, which is there again as it was once a release is installed over it.
+static func all_open(career: SaveGame, p := TEST_PATH) -> SaveGame:
+	var s := load_from(p)
+	if not exists(p): s.apply(career.to_dict())
+	s.cleared = Cfg.TRACKS.size()
+	s.bikes.fill(true)
+	for w: String in Cfg.SHOP_WEAPONS: s.weapons[w] = true
+	return s
 
 
 # Take whatever is sane from a parsed save, old or new. Anything malformed keeps its default.

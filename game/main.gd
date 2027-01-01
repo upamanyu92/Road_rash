@@ -72,6 +72,9 @@ func _ready() -> void:
 	RenderingServer.set_default_clear_color(Color.BLACK)
 	save = SaveGame.load_from()
 	if not SaveGame.exists(): Migrate.run(save)
+	if test_build():
+		save = SaveGame.all_open(save)
+		_note("test build: %d levels, %d bikes, %d weapons open" % [mini(save.cleared + 1, Cfg.TRACKS.size()), save.bikes.count(true), save.weapons.size()])
 	_args()
 	perks = Cfg.perks_for(save.cleared)
 	sel_track = clampi(save.track, 0, mini(save.cleared, Cfg.TRACKS.size() - 1))
@@ -173,6 +176,10 @@ func version_code() -> String:
 
 func version_name() -> String:
 	return FileAccess.get_file_as_string(VERSION_FILE).strip_edges().get_slice(" ", 0) if FileAccess.file_exists(VERSION_FILE) else ProjectSettings.get_setting("application/config/version")
+
+
+# Built from a pull request (2.0.14-test15), not a release.
+func test_build() -> bool: return "-test" in version_name()
 
 
 # ----------------------------------------------------- screen and tiers

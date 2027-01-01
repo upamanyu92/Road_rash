@@ -54,6 +54,7 @@ is "the new version installs${OLD:+ over it}" adb install -r "$NEW"
 start
 is "reaches the garage" wait_for 300 "ready"
 adb logcat -d -s godot:V | grep -F "RIOT " | sed 's/^.*RIOT/      RIOT/'
+case "$NEW" in *-test*) is "a test build has everything open" [ "$(said "test build: 24 levels, 5 bikes, 4 weapons open")" -ge 1 ];; esac
 sleep 20; shot 2-garage                                                               # past the end of the first music loop
 is "still running after 20 seconds in the garage" alive
 if [ -n "$OLD" ]; then is "the 1.x save came along, with its setting" [ "$(said "took over a 1.x save: 0 levels cleared, \$0, sound off")" = 1 ]; fi
